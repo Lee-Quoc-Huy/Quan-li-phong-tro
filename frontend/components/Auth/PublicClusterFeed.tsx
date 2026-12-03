@@ -78,7 +78,7 @@ function ClusterDetail({ cluster, onClose, loadRooms, onViewingRequest }: {
   return (
     <dialog ref={dialog} aria-labelledby="cluster-detail-title"
       onCancel={(event) => { event.preventDefault(); onClose(); }}
-      className="fixed inset-0 m-auto h-dvh max-h-dvh w-full max-w-none overflow-y-auto bg-[#f7f8f4] text-slate-900 shadow-2xl backdrop:bg-slate-950/65 sm:h-[min(90dvh,850px)] sm:w-[calc(100%_-_2rem)] sm:max-w-6xl sm:rounded-3xl">
+      className="fixed inset-0 m-auto h-dvh max-h-dvh w-full max-w-none overflow-y-auto bg-rental-canvas text-slate-900 shadow-2xl backdrop:bg-slate-950/65 sm:h-[min(90dvh,850px)] sm:w-[calc(100%_-_2rem)] sm:max-w-6xl sm:rounded-3xl">
       <div className="sticky top-0 z-10 border-b border-slate-200 bg-white p-4 sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <h2 id="cluster-detail-title" className="text-2xl font-bold [overflow-wrap:anywhere] sm:text-3xl">{cluster.ten}</h2>

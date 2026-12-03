@@ -1,5 +1,24 @@
 @import "tailwindcss";
 
+@theme {
+  --color-rental-canvas: #f7f8f4;
+}
+
+/* Align the dashboard's existing primary accents to the public feed. */
+.rental-workspace {
+  --color-teal-50: var(--color-emerald-50);
+  --color-teal-100: var(--color-emerald-100);
+  --color-teal-200: var(--color-emerald-200);
+  --color-teal-300: var(--color-emerald-300);
+  --color-teal-400: var(--color-emerald-400);
+  --color-teal-500: var(--color-emerald-700);
+  --color-teal-600: var(--color-emerald-800);
+  --color-teal-700: var(--color-emerald-900);
+  --color-teal-800: var(--color-emerald-900);
+  --color-teal-900: var(--color-emerald-950);
+  --color-teal-950: var(--color-emerald-950);
+}
+
 @layer base {
   body {
     background-color: #f8fafc;

@@ -250,7 +250,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
   return (
     <div className="min-h-dvh bg-slate-900 text-slate-100 selection:bg-teal-500 selection:text-white">
 
-      <nav aria-label="Chuyển màn hình" className={`sticky top-0 z-20 border-b px-4 py-3 backdrop-blur-sm sm:px-6 ${showAuth ? 'border-slate-800 bg-slate-900/95' : 'border-emerald-950/10 bg-[#f7f8f4]/95'}`}>
+      <nav aria-label="Chuyển màn hình" className={`sticky top-0 z-20 border-b px-4 py-3 backdrop-blur-sm sm:px-6 ${showAuth ? 'border-slate-800 bg-slate-900/95' : 'border-emerald-950/10 bg-rental-canvas/95'}`}>
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           {!showAuth && (
             <div className="flex min-w-0 items-center gap-2.5 text-sm font-bold text-emerald-950">
@@ -278,7 +278,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
       </nav>
 
       <main className="relative isolate overflow-clip">
-        <div id="public-feed-panel" className="public-view public-view--feed min-h-[calc(100dvh-4.25rem)] bg-[#f7f8f4] px-4 pb-12 pt-6 text-slate-900 sm:px-6 sm:pt-9" data-inactive={showAuth} inert={showAuth}>
+        <div id="public-feed-panel" className="public-view public-view--feed min-h-[calc(100dvh-4.25rem)] bg-rental-canvas px-4 pb-12 pt-6 text-slate-900 sm:px-6 sm:pt-9" data-inactive={showAuth} inert={showAuth}>
           <PublicClusterFeed onViewingRequest={(room) => {
             onViewingRequest(room);
             setActiveMode('login');

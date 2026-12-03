@@ -141,25 +141,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Sidebar Container */}
       <aside className={`
-        fixed top-0 bottom-0 left-0 z-50 w-64 bg-white border-r border-slate-200/90 flex flex-col justify-between transition-transform duration-200 ease-in-out
+        fixed top-0 bottom-0 left-0 z-50 w-64 bg-white border-r border-emerald-950/10 flex flex-col justify-between transition-transform duration-200 ease-in-out
         ${isOpenMobile ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
       `}>
         
         {/* Top: Brand Header */}
-        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2 border-b border-emerald-900 bg-linear-to-r from-emerald-950 to-emerald-900 p-5 text-white">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200/80 flex items-center justify-center p-1.5 text-blue-600 shadow-xs">
-              <AppLogo className="w-full h-full" color="#2563eb" />
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 p-1.5 text-emerald-100">
+              <AppLogo className="w-full h-full" />
             </div>
             <div>
-              <div className="font-bold text-slate-900 text-sm leading-tight uppercase truncate max-w-[150px]">
+              <div className="font-bold text-white text-sm leading-tight uppercase truncate max-w-[138px]">
                 {currentUser.role === 'admin' 
                   ? 'Quản Trị Hệ Thống' 
                   : (currentUser.role === 'tenant' && !currentUser.landlordId) 
                     ? 'Chưa kết nối trọ' 
                     : currentHouseName}
               </div>
-              <div className="text-[11px] text-slate-500 font-medium">
+              <div className="text-[11px] text-emerald-100 font-medium">
                 {currentUser.role === 'admin'
                   ? 'Quản trị viên'
                   : (currentUser.role === 'tenant' && !currentUser.landlordId)
@@ -171,7 +171,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <button
             onClick={onCloseMobile}
-            className="lg:hidden p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            aria-label="Đóng danh mục"
+            className="shrink-0 rounded-lg p-1 text-emerald-100 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white lg:hidden"
           >
             <X className="w-5 h-5" />
           </button>
@@ -220,12 +221,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-colors ${
                   isActive
-                    ? 'bg-emerald-50 text-emerald-800 font-semibold border-l-2 border-emerald-600'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    ? 'bg-emerald-900 text-white font-semibold border-l-2 border-emerald-600'
+                    : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-950'
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-700' : 'text-slate-400'}`} />
+                  <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-100' : 'text-slate-500'}`} />
                   <span>{link.label}</span>
                 </div>
 
@@ -240,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Bottom: Role Switcher & Account Section */}
-        <div className="p-4 border-t border-slate-100 bg-slate-50/50 space-y-2.5">
+        <div className="space-y-2.5 border-t border-emerald-950/10 bg-rental-canvas p-4">
           
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5">

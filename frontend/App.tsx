@@ -131,7 +131,7 @@ const MainApp: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans selection:bg-teal-500 selection:text-white flex">
+    <div className="rental-workspace flex min-h-screen bg-rental-canvas font-sans text-slate-900 selection:bg-emerald-800 selection:text-white">
       
       {/* Left Sidebar (Desktop & Mobile Drawer) */}
       <Sidebar
