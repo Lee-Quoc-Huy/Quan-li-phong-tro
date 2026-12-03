@@ -84,7 +84,7 @@ const MainApp: React.FC = () => {
     }
 
     if (currentUser.role === 'admin') {
-      return <AdminDashboard />;
+      return <AdminDashboard onOpenApprovals={() => setActiveTab('approve-landlords')} />;
     }
 
     if (currentUser.role === 'tenant') {

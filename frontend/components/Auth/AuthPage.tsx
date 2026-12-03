@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRental } from '../../context/RentalContext';
 import { AppLogo } from '../Common/AppLogo';
 import { PublicClusterFeed } from './PublicClusterFeed';
@@ -8,10 +8,7 @@ import type { ViewingRoom } from './PublicClusterFeed';
 import './AuthPage.css';
 import { UserRole } from '../../types';
 import { 
-  Building2, 
-  Home, 
   LogIn, 
-  UserPlus, 
   Phone, 
   Lock, 
   Eye, 
@@ -19,15 +16,13 @@ import {
   CheckCircle2, 
   AlertCircle, 
   KeyRound, 
-  ShieldCheck, 
   Mail, 
-  User as UserIcon, 
   CreditCard, 
   Database,
   ArrowLeft,
+  ArrowRight,
   Check,
-  Copy,
-  Code2
+  Copy
 } from 'lucide-react';
 
 export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void }> = ({ onViewingRequest }) => {
@@ -37,6 +32,28 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
 
   const [activeMode, setActiveMode] = useState<'login' | 'register' | 'forgot-password'>('login');
   const [showAuth, setShowAuth] = useState(false);
+  const previousMode = useRef(activeMode);
+  const lightSweep = useRef<HTMLDivElement>(null);
+  const formPanel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const from = previousMode.current;
+    previousMode.current = activeMode;
+    if (!showAuth || from === activeMode || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const slide = formPanel.current?.animate(
+      [{ opacity: 0.25, transform: `translateX(${activeMode === 'login' ? -16 : 16}px)` }, { opacity: 1, transform: 'translateX(0)' }],
+      { duration: 370, easing: 'cubic-bezier(.2,.75,.24,1)' },
+    );
+    const sweep = lightSweep.current?.animate(
+      [{ opacity: 0, transform: 'translateX(-62%)' }, { opacity: 0.78, offset: 0.42 }, { opacity: 0, transform: 'translateX(65%)' }],
+      { duration: 1150, easing: 'ease-in-out' },
+    );
+    return () => {
+      slide?.cancel();
+      sweep?.cancel();
+    };
+  }, [activeMode, showAuth]);
   
   // Login form state
   const [loginIdentifier, setLoginIdentifier] = useState('');
@@ -53,6 +70,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
   const [regEmail, setRegEmail] = useState('');
   const [regIdCard, setRegIdCard] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [showRegPassword, setShowRegPassword] = useState(false);
   const [regHouseName, setRegHouseName] = useState('');
   const [regHouseAddress, setRegHouseAddress] = useState('');
   const [regError, setRegError] = useState<string | null>(null);
@@ -248,15 +266,14 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
   };
 
   return (
-    <div className="min-h-dvh bg-slate-900 text-slate-100 selection:bg-teal-500 selection:text-white">
+    <div className="relative isolate min-h-dvh bg-rental-canvas selection:bg-emerald-800 selection:text-white">
+      {showAuth && <div className="account-scene" aria-hidden="true" />}
 
-      <nav aria-label="Chuyển màn hình" className={`sticky top-0 z-20 border-b px-4 py-3 backdrop-blur-sm sm:px-6 ${showAuth ? 'border-slate-800 bg-slate-900/95' : 'border-emerald-950/10 bg-rental-canvas/95'}`}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+      <nav aria-label="Chuyển màn hình" className={`top-0 z-20 ${showAuth ? 'account-nav absolute inset-x-0' : 'sticky border-b border-emerald-950/10 bg-rental-canvas/95 px-4 py-3 backdrop-blur-sm sm:px-6'}`}>
+        <div className={`flex items-center justify-between gap-3 ${showAuth ? 'account-gutter' : 'mx-auto max-w-6xl'}`}>
           {!showAuth && (
             <div className="flex min-w-0 items-center gap-2.5 text-sm font-bold text-emerald-950">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-900 text-white">
-                <Building2 size={18} aria-hidden="true" />
-              </span>
+              <AppLogo className="size-9" />
               Quản lý trọ
             </div>
           )}
@@ -269,10 +286,10 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
               setShowAuth((previous) => !previous);
               window.scrollTo({ top: 0, behavior: 'instant' });
             }}
-            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${showAuth ? 'border border-slate-600 bg-slate-800 text-white hover:bg-slate-700' : 'border border-emerald-900/20 bg-white text-emerald-950 hover:bg-emerald-50'}`}
+            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${showAuth ? 'account-back' : 'border border-emerald-900/20 bg-white text-emerald-950 hover:bg-emerald-50'}`}
           >
-            {showAuth ? <Building2 size={20} aria-hidden="true" /> : <LogIn size={20} aria-hidden="true" />}
-            <span className="hidden sm:inline">{showAuth ? 'Xem phòng trống' : 'Đăng nhập'}</span>
+            {showAuth ? <ArrowLeft size={20} aria-hidden="true" /> : <LogIn size={20} aria-hidden="true" />}
+            <span className={showAuth ? undefined : 'hidden sm:inline'}>{showAuth ? 'Xem phòng trống' : 'Đăng nhập'}</span>
           </button>
         </div>
       </nav>
@@ -287,70 +304,52 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
           }} />
         </div>
 
-      <div id="account-panel" className="public-view public-view--account px-4 pb-12 pt-6 sm:px-6" data-inactive={!showAuth} inert={!showAuth}>
-      
-      {/* Brand Header */}
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center space-y-3 mb-6">
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-slate-900 border border-slate-700/80 p-2 shadow-2xl shadow-blue-950/60">
-          <AppLogo className="w-full h-full" color="#60a5fa" />
-        </div>
-        
-        <div>
-          <h1 className="text-2xl font-black tracking-tight text-white uppercase">
-            Hệ Thống Quản Lý Trọ
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Đồng bộ CSDL Supabase (16 bảng ERD) & Chỉ số điện nước IoT
-          </p>
-        </div>
-      </div>
+      <div id="account-panel" className="public-view public-view--account account-layout account-gutter" data-mode={activeMode} data-inactive={!showAuth} inert={!showAuth}>
+        <section className="account-intro" aria-labelledby="account-heading">
+          <div className="account-brand">
+            <AppLogo className="size-8 min-[761px]:size-10" />
+            Quản lý trọ
+          </div>
+          <h1 id="account-heading">Tìm phòng trọ.<br />Quản lý dãy trọ.</h1>
+          <p>Dành cho khách thuê và chủ trọ.</p>
+        </section>
 
-      {/* Main Form Container */}
-      <div className="mx-auto w-full min-w-0 max-w-lg">
-        <div className="bg-white text-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden">
-          
-
-
-          {/* Navigation Tabs */}
-          <div className="grid grid-cols-2 p-1.5 bg-slate-100/90 border-b border-slate-200 text-xs font-bold gap-1">
+        <section className="account-card" aria-label="Tài khoản" data-mode={activeMode}>
+          <div className="account-light" aria-hidden="true"><div ref={lightSweep} /></div>
+          <div className="account-tabs" role="group" aria-label="Chọn biểu mẫu">
+            <div className="account-tab-marker" aria-hidden="true" />
             <button
               type="button"
+              aria-pressed={activeMode === 'login'}
               onClick={() => {
                 setActiveMode('login');
                 setLoginError(null);
               }}
-              className={`py-2 rounded-xl transition-all flex items-center justify-center gap-1.5 text-center ${
-                activeMode === 'login'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
             >
-              <LogIn className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-              <span className="truncate">Đăng Nhập</span>
+              Đăng nhập
             </button>
 
             <button
               type="button"
+              aria-pressed={activeMode === 'register'}
               onClick={() => {
                 setActiveMode('register');
                 setRegError(null);
               }}
-              className={`py-2 rounded-xl transition-all flex items-center justify-center gap-1.5 text-center ${
-                activeMode === 'register'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
             >
-              <UserPlus className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="truncate">Đăng Ký</span>
+              Đăng ký
             </button>
           </div>
 
-          <div className="p-6 sm:p-8 space-y-6">
+          <div className="account-form-panel" ref={formPanel}>
 
             {/* TAB 1: LOGIN FORM */}
             {activeMode === 'login' && (
               <form onSubmit={handleLoginSubmit} className="space-y-4">
+                <div className="account-form-heading">
+                  <h2>Chào mừng trở lại</h2>
+                  <p>Đăng nhập để tiếp tục vào tài khoản của bạn.</p>
+                </div>
                 
                 {users.length === 0 && !isSupabaseConnected && (
                   <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-900 space-y-1">
@@ -379,14 +378,16 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                 )}
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Số điện thoại hoặc Email:
+                  <label htmlFor="login-identifier" className="block text-sm font-bold text-slate-700">
+                    Số điện thoại hoặc email
                   </label>
                   <div className="relative">
                     <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                     <input
                       type="text"
                       required
+                      id="login-identifier"
+                      autoComplete="username"
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
                       placeholder="0918 293 847 hoặc email@domain.com"
@@ -397,8 +398,8 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="block text-xs font-bold text-slate-700">
-                      Mật khẩu:
+                    <label htmlFor="login-password" className="block text-sm font-bold text-slate-700">
+                      Mật khẩu
                     </label>
                     <button
                       type="button"
@@ -419,6 +420,8 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                     <input
                       type={showPassword ? 'text' : 'password'}
+                      id="login-password"
+                      autoComplete="current-password"
                       value={loginPassword}
                       onChange={(e) => setLoginPassword(e.target.value)}
                       placeholder="Nhập mật khẩu của bạn"
@@ -426,6 +429,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     />
                     <button
                       type="button"
+                      aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
                     >
@@ -438,10 +442,10 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] disabled:opacity-50"
+                    className="account-submit"
                   >
-                    <LogIn className="w-4 h-4 text-teal-400" />
-                    <span>{isSubmitting ? 'Đang đối chiếu CSDL...' : 'Đăng Nhập Vào Hệ Thống'}</span>
+                    <span>{isSubmitting ? 'Đang đăng nhập…' : 'Đăng nhập'}</span>
+                    <ArrowRight className="size-4" aria-hidden="true" />
                   </button>
                 </div>
 
@@ -460,199 +464,80 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
               </form>
             )}
 
-            {/* TAB 2: REGISTER FORM */}
             {activeMode === 'register' && (
-              <form onSubmit={handleRegisterSubmit} className="space-y-4">
-                
+              <form onSubmit={handleRegisterSubmit} className="signup-form" aria-labelledby="signup-heading">
+                <h2 id="signup-heading">Tạo tài khoản</h2>
                 {regError && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                    <span>{regError}</span>
-                  </div>
+                  <p role="alert" className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800">
+                    <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                    {regError}
+                  </p>
                 )}
 
-                {/* Role Selector */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Bạn muốn tạo tài khoản với vai trò nào?
+                <fieldset>
+                  <legend>Loại tài khoản</legend>
+                  <div className="signup-fields signup-roles">
+                    <label><input type="radio" name="signup-role" checked={regRole === 'landlord'} onChange={() => setRegRole('landlord')} /> Chủ trọ</label>
+                    <label><input type="radio" name="signup-role" checked={regRole === 'tenant'} onChange={() => setRegRole('tenant')} /> Khách thuê</label>
+                  </div>
+                </fieldset>
+
+                <div className="signup-fields">
+                  <label>Họ và tên
+                    <input value={regName} onChange={(e) => setRegName(e.target.value)} autoComplete="name" placeholder="Nguyễn Văn A" required />
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setRegRole('landlord')}
-                      className={`p-3 rounded-xl border text-left transition-all ${
-                        regRole === 'landlord'
-                          ? 'border-teal-500 bg-teal-50/80 text-teal-950 ring-2 ring-teal-500/20'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Building2 className={`w-5 h-5 mb-1 ${regRole === 'landlord' ? 'text-teal-600' : 'text-slate-400'}`} />
-                      <div className="font-bold text-xs">Chủ Nhà / Quản Lý</div>
-                      <div className="text-[10px] text-slate-500">Quản lý dãy trọ & phòng</div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setRegRole('tenant')}
-                      className={`p-3 rounded-xl border text-left transition-all ${
-                        regRole === 'tenant'
-                          ? 'border-teal-500 bg-teal-50/80 text-teal-950 ring-2 ring-teal-500/20'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Home className={`w-5 h-5 mb-1 ${regRole === 'tenant' ? 'text-teal-600' : 'text-slate-400'}`} />
-                      <div className="font-bold text-xs">Khách Thuê Phòng</div>
-                      <div className="text-[10px] text-slate-500">Xem điện nước & hóa đơn</div>
-                    </button>
-                  </div>
+                  <label>Số điện thoại
+                    <input type="tel" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} autoComplete="tel" placeholder="Số điện thoại" required />
+                  </label>
+                  <label className={supabase ? 'col-span-full' : undefined}>Email
+                    <input type="email" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} autoComplete="email" placeholder="ten@example.com" required />
+                  </label>
+                  {!supabase && (
+                    <label>CCCD / CMND
+                      <input inputMode="numeric" value={regIdCard} onChange={(e) => setRegIdCard(e.target.value)} placeholder="10–13 chữ số" required />
+                    </label>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-700">
-                      Họ và Tên: *
-                    </label>
-                    <div className="relative">
-                      <UserIcon className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-                      <input
-                        type="text"
-                        required
-                        value={regName}
-                        onChange={(e) => setRegName(e.target.value)}
-                        placeholder="Nguyễn Văn A"
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-medium"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-700">
-                      Số điện thoại: *
-                    </label>
-                    <div className="relative">
-                      <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-                      <input
-                        type="text"
-                        required
-                        value={regPhone}
-                        onChange={(e) => setRegPhone(e.target.value)}
-                        placeholder="0912 345 678"
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-medium"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-700">
-                      Email đăng ký: *
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-                      <input
-                        type="email"
-                        required
-                        value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
-                        placeholder="email@domain.com"
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-medium"
-                      />
-                    </div>
-                  </div>
-
-                  {!supabase && <div className="space-y-1">
-                    <label className="block text-xs font-bold text-slate-700">
-                      Số CCCD / CMND: * (10-13 số)
-                    </label>
-                    <div className="relative">
-                      <CreditCard className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-                      <input
-                        type="text"
-                        required
-                        value={regIdCard}
-                        onChange={(e) => setRegIdCard(e.target.value)}
-                        placeholder="079201001234"
-                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono"
-                      />
-                    </div>
-                  </div>}
-                </div>
-
-                {/* Additional Landlord Fields */}
                 {regRole === 'landlord' && (
-                  <div className="space-y-3 p-3 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
-                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                      <Building2 className="w-4 h-4 text-teal-600" />
-                      Thông tin Dãy trọ / Tòa nhà:
+                  <fieldset>
+                    <legend>Thông tin dãy trọ</legend>
+                    <div className="signup-fields">
+                      <label>Tên dãy trọ
+                        <input value={regHouseName} onChange={(e) => setRegHouseName(e.target.value)} placeholder="Dãy trọ An Nhiên" required />
+                      </label>
+                      <label>Địa chỉ
+                        <input value={regHouseAddress} onChange={(e) => setRegHouseAddress(e.target.value)} placeholder="Số nhà, đường, phường…" />
+                      </label>
                     </div>
-                    <div className="space-y-2">
-                      <input
-                        type="text"
-                        required
-                        value={regHouseName}
-                        onChange={(e) => setRegHouseName(e.target.value)}
-                        placeholder="Tên dãy trọ (vd: Dãy Trọ Bình An, Nhà Trọ Hoa Mai...)"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                      />
-                      <input
-                        type="text"
-                        value={regHouseAddress}
-                        onChange={(e) => setRegHouseAddress(e.target.value)}
-                        placeholder="Địa chỉ dãy trọ (vd: 123 Đường Số 5, P. Linh Trung, Thủ Đức)"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                      />
-                    </div>
-                  </div>
+                  </fieldset>
                 )}
 
-                <div className="space-y-1">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Mật khẩu bảo mật: * (ít nhất 6 ký tự)
-                  </label>
+                <div className="signup-password">
+                  <label htmlFor="signup-password">Mật khẩu</label>
                   <div className="relative">
-                    <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
-                    <input
-                      type="password"
-                      required
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu an toàn..."
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono"
-                    />
+                    <input id="signup-password" type={showRegPassword ? 'text' : 'password'} autoComplete="new-password"
+                      value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="Tối thiểu 6 ký tự" required />
+                    <button type="button" aria-label={showRegPassword ? 'Ẩn mật khẩu đăng ký' : 'Hiện mật khẩu đăng ký'}
+                      aria-controls="signup-password" onClick={() => setShowRegPassword((show) => !show)}>
+                      {showRegPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                    </button>
                   </div>
                 </div>
 
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] disabled:opacity-50"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    <span>{isSubmitting ? 'Đang tạo tài khoản...' : 'Tạo Tài Khoản & Bắt Đầu'}</span>
-                  </button>
-                </div>
-
-                <div className="pt-2 text-center">
-                  <span className="text-xs text-slate-500">
-                    Đã có tài khoản?{' '}
-                    <button
-                      type="button"
-                      onClick={() => setActiveMode('login')}
-                      className="text-teal-600 font-bold hover:underline"
-                    >
-                      Đăng nhập ngay
-                    </button>
-                  </span>
-                </div>
-
+                <button type="submit" disabled={isSubmitting} className="account-submit">
+                  <span>{isSubmitting ? 'Đang tạo tài khoản…' : 'Tạo tài khoản'}</span>
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </button>
               </form>
             )}
 
             {/* TAB 3: FORGOT / RESET PASSWORD FORM (XÁC THỰC EMAIL & CCCD) */}
             {activeMode === 'forgot-password' && (
               <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
+                <div className="account-form-heading">
+                  <h2>Quên mật khẩu</h2>
+                </div>
                 
                 <div className="p-3 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-900 space-y-1">
                   <div className="font-bold flex items-center gap-1.5">
@@ -729,6 +614,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     />
                     <button
                       type="button"
+                      aria-label={showForgotPw ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
                       onClick={() => setShowForgotPw(!showForgotPw)}
                       className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
                     >
@@ -759,7 +645,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                   <button
                     type="submit"
                     disabled={isResetting}
-                    className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] disabled:opacity-50"
+                    className="account-submit"
                   >
                     <KeyRound className="w-4 h-4 text-white" />
                     <span>{isResetting ? 'Đang đối chiếu & băm mật khẩu...' : 'Xác Nhận Đổi Mật Khẩu Trên Supabase'}</span>
@@ -781,17 +667,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
 
           </div>
 
-          {/* Footer Highlights */}
-          <div className="p-4 bg-slate-50 border-t border-slate-200/80 text-[11px] text-slate-500 flex items-center justify-center">
-            <div className="flex items-center gap-1.5 text-slate-700 font-medium">
-              <ShieldCheck className="w-4 h-4 text-teal-600" />
-              Hệ thống bảo mật mật khẩu băm SHA-256 an toàn
-            </div>
-          </div>
-
-        </div>
-      </div>
-
+        </section>
       </div>
       </main>
 

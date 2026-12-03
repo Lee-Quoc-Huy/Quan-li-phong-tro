@@ -6,6 +6,7 @@
 2. Dán toàn bộ [public_rental_feed.sql](public_rental_feed.sql) và bấm **Run**. Với dự án Supabase mới, chạy [supabase_schema.sql](supabase_schema.sql) để tạo schema trước, rồi mới chạy bản cập nhật này.
 3. Có thể chạy `select * from public.tim_day_tro();` để kiểm tra kết quả. Nếu chưa có dãy nào, kiểm tra mã dãy `ma_khu`, mã chủ trọ `ma_chu_tro` và trạng thái `active` của chủ trọ. Phòng phải có cùng mã dãy và mã chủ trọ trong bảng `phong`. Dữ liệu phí đọc từ mã điện/nước theo chủ trọ trong bảng `dich_vu`. Nếu chưa có đơn giá, vào trang biểu phí và lưu lại từ tài khoản chủ trọ.
 4. Lấy **Project URL** và **Publishable key** (hoặc khóa `anon` cũ) từ mục **Connect** của dự án. Khóa `service_role` và secret key chỉ dành cho máy chủ, tuyệt đối tránh đặt chúng trong biến `VITE_*`. [Tài liệu khóa Supabase](https://supabase.com/docs/guides/api/api-keys)
+5. Chạy [public_cluster_banner.sql](public_cluster_banner.sql) để banner đọc toàn bộ ảnh bìa công khai theo từng trang. Banner xáo thứ tự ảnh, tự đổi mỗi 3 giây và kiểm tra ảnh mới mỗi phút. Có thể kiểm tra trang đầu bằng `select * from public.danh_sach_anh_bia_cong_khai();`.
 
 SQL thêm cột ảnh bìa và hai hàm đọc thông tin công khai. Hai hàm chạy theo quyền người gọi và chỉ trả các trường dùng cho feed. Schema gốc vẫn có policy `Anon public access …` cho phép đọc/ghi rộng trên các bảng nghiệp vụ qua Data API. Bản cập nhật giữ nguyên policy vì luồng đăng nhập và quản lý hiện tại đang dựa vào chúng. Cần xử lý quyền truy cập trực tiếp vào các bảng trước khi đưa dữ liệu cá nhân thật lên hệ thống dùng chung. Mỗi tài khoản chủ trọ tiếp tục quản lý một dãy trong màn hình hiện tại.
 
@@ -30,5 +31,3 @@ SQL thêm cột ảnh bìa và hai hàm đọc thông tin công khai. Hai hàm c
 
 3. Giữ lệnh build `npm install && npm run build` và lệnh chạy `npm start` nếu đang dùng web service như [render.yaml](../render.yaml). Chọn **Save, rebuild, and deploy** để Vite đóng gói các biến mới khi build. [Hướng dẫn biến môi trường Render](https://render.com/docs/configure-environment-variables)
 4. Đăng nhập tài khoản chủ trọ → mở mục **Biểu phí** → đặt tên, địa chỉ, điện/nước, chọn ảnh bìa và lưu. Thêm phòng bằng mục **Phòng trọ** hiện có. Mở web bằng cửa sổ riêng tư để kiểm tra thẻ dãy, giá, Google Maps và các tab của bảng phòng. Tệp ảnh đã gỡ khỏi dãy hoặc phòng có thể được quản lý trong Cloudinary Media Library.
-
-Trên phiên bản dùng Firestore cho quản lý nội bộ, nếu phòng cũ từng chỉ lưu bên Firestore hoặc có trạng thái cũ trong Supabase, mở **Phòng trọ → Chỉnh sửa → Lưu thay đổi** cho phòng đó để cập nhật bản ghi công khai trong Supabase. Đối chiếu các phòng đã xóa từ trước khi có tính năng này nếu chúng vẫn còn bản ghi cũ trong Supabase. Bản cập nhật SQL không tự đồng bộ dữ liệu giữa hai hệ thống.

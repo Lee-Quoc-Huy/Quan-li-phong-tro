@@ -1,5 +1,5 @@
 import type { PublicRoomListing } from '../types';
-import { getRoomPhotoUrls } from './roomPhotos';
+import { getRoomPhotoUrls, isCloudinaryPhotoUrl } from './roomPhotos';
 import { supabase } from './supabase';
 
 export type PublicCluster = {
@@ -36,6 +36,28 @@ export async function loadPublicClusters(filters: ClusterFilters, page: number, 
   if (error) throw error;
   const rows = (data ?? []) as PublicCluster[];
   return { items: rows.slice(0, clusterPageSize), hasNext: rows.length > clusterPageSize };
+}
+
+export async function loadPublicClusterBannerPhotos(signal: AbortSignal): Promise<string[]> {
+  if (!supabase) return [];
+  const covers = new Set<string>();
+  const pageSize = 100;
+  for (let offset = 0; !signal.aborted; offset += pageSize) {
+    const { data, error } = await supabase.rpc('danh_sach_anh_bia_cong_khai', { bo_qua: offset }).abortSignal(signal);
+    if (error?.code === 'PGRST202' && offset === 0) break;
+    if (error) throw error;
+    const rows = (data ?? []) as { anh_bia: string }[];
+    for (const { anh_bia } of rows) if (isCloudinaryPhotoUrl(anh_bia)) covers.add(anh_bia);
+    if (rows.length < pageSize) return [...covers];
+  }
+
+  // Keep the slideshow usable on databases that still only have the original feed RPC.
+  for (let page = 0; !signal.aborted; page += 1) {
+    const { items, hasNext } = await loadPublicClusters({ query: '', price: ':', vacant: false, sort: 'name' }, page, signal);
+    for (const { anh_bia } of items) if (isCloudinaryPhotoUrl(anh_bia)) covers.add(anh_bia);
+    if (!hasNext) break;
+  }
+  return [...covers];
 }
 
 export async function loadPublicClusterRooms(id: string, status: RoomStatusFilter, page: number, signal: AbortSignal): Promise<FeedPage<PublicRoom>> {

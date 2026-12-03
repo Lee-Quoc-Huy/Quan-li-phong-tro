@@ -147,20 +147,27 @@ export function LandlordApprovals() {
     finally { setBusy(false); setDone(true); }
   }
   useEffect(() => { void refresh(); }, []);
-  return <section className="space-y-4">
-    <h1 className="text-2xl font-bold">Duyệt chủ trọ</h1>
-    <button type="button" className={button} disabled={busy} onClick={() => void refresh()}>Tải lại</button>
-    {!done && <p role="status">Đang tải hồ sơ…</p>}
-    {error && <p role="alert" className="text-rose-700">{error}</p>}
-    {done && !error && rows.length === 0 && <p>Chưa có hồ sơ đăng ký.</p>}
-    {rows.map((row) => <article key={row.auth_id} className="space-y-2 rounded-2xl border bg-white p-4">
-      <h2 className="font-bold">{row.name} · {row.house_name}</h2>
-      <p>{row.address || 'Chưa có địa chỉ'} · {row.email}</p>
-      <p>Điện thoại: <a href={`tel:${row.phone}`} className="font-semibold text-emerald-800 underline">{row.phone}</a></p>
-      <p>{row.status === 'approved' ? 'Đã duyệt' : row.status === 'rejected' ? 'Đã từ chối' : 'Chờ duyệt'}</p>
-      {row.status === 'pending' && <div className="flex flex-wrap gap-2">
-        <button className={primary} disabled={busy} onClick={() => void refresh(row.auth_id,true)}>Duyệt tài khoản</button>
-        <button className={button} disabled={busy} onClick={() => void refresh(row.auth_id,false)}>Từ chối</button>
+  return <section className="space-y-4" aria-labelledby="landlord-approval-title">
+    <header className="flex flex-wrap items-end justify-between gap-3 rounded-3xl bg-linear-to-r from-[#102f24] to-[#0c4b37] p-5 text-white sm:p-8">
+      <div>
+        <h1 id="landlord-approval-title" className="text-3xl font-bold tracking-tight sm:text-4xl">Duyệt chủ trọ</h1>
+        <p className="mt-2 text-sm text-emerald-50">Xem hồ sơ đăng ký và thông tin liên hệ của chủ trọ.</p>
+      </div>
+      <button type="button" className="min-h-11 rounded-xl bg-lime-200 px-4 text-sm font-bold text-emerald-950 hover:bg-lime-100 disabled:opacity-60" disabled={busy} onClick={() => void refresh()}>Tải lại hồ sơ</button>
+    </header>
+    {!done && <p role="status" className="rounded-2xl bg-white p-4">Đang tải hồ sơ…</p>}
+    {error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-800">{error}</p>}
+    {done && !error && rows.length === 0 && <p className="rounded-2xl border border-emerald-950/10 bg-white p-4">Chưa có hồ sơ đăng ký.</p>}
+    {rows.map((row) => <article key={row.auth_id} className="space-y-3 rounded-2xl border border-emerald-950/10 bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold text-emerald-950">{row.name} · {row.house_name}</h2>
+        <span className={`rounded-full px-3 py-1 text-xs font-bold ${row.status === 'pending' ? 'bg-amber-100 text-amber-900' : 'bg-emerald-50 text-emerald-950'}`}>{row.status === 'approved' ? 'Đã duyệt' : row.status === 'rejected' ? 'Đã từ chối' : 'Chờ duyệt'}</span>
+      </div>
+      <p className="text-sm text-slate-700 [overflow-wrap:anywhere]">{row.address || 'Chưa có địa chỉ'} · {row.email}</p>
+      <p className="text-sm text-slate-700">Điện thoại: <a href={`tel:${row.phone}`} className="font-semibold text-emerald-800 underline">{row.phone}</a></p>
+      {row.status === 'pending' && <div className="flex flex-wrap gap-2 border-t border-emerald-950/10 pt-3">
+        <button type="button" className={primary} disabled={busy} onClick={() => void refresh(row.auth_id,true)}>Duyệt tài khoản</button>
+        <button type="button" className={button} disabled={busy} onClick={() => void refresh(row.auth_id,false)}>Từ chối</button>
       </div>}
     </article>)}
   </section>;

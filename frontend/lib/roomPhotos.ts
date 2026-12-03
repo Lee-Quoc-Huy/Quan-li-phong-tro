@@ -6,11 +6,13 @@ export const roomPhotoTypes = ['image/jpeg', 'image/png', 'image/webp'];
 export const maxRoomPhotos = 12;
 export const maxRoomPhotoBytes = 8 * 1024 * 1024;
 
+export function isCloudinaryPhotoUrl(url: unknown): url is string {
+  return typeof url === 'string' && /^https:\/\/res\.cloudinary\.com\/[a-z0-9-]+\/image\/upload\/[^\s?#]+$/i.test(url);
+}
+
 export function getRoomPhotoUrls(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((url): url is string =>
-    typeof url === 'string' && /^https:\/\/res\.cloudinary\.com\/[a-z0-9-]+\/image\/upload\/[^\s?#]+$/i.test(url)
-  ))].slice(0, maxRoomPhotos);
+  return [...new Set(value.filter(isCloudinaryPhotoUrl))].slice(0, maxRoomPhotos);
 }
 
 export async function uploadRoomPhoto(file: File): Promise<string> {

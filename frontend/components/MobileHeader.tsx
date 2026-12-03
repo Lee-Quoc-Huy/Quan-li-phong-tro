@@ -45,9 +45,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
         </button>
 
         <div className="flex items-center gap-2 min-w-0">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-white/10 p-1 text-emerald-100">
-            <AppLogo className="w-full h-full" />
-          </div>
+          <AppLogo className="size-8" />
           <div className="min-w-0">
             <div className="font-bold text-white text-xs leading-tight truncate">
               {currentUser.role === 'admin' 

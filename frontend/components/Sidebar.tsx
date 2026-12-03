@@ -148,9 +148,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Top: Brand Header */}
         <div className="flex items-center justify-between gap-2 border-b border-emerald-900 bg-linear-to-r from-emerald-950 to-emerald-900 p-5 text-white">
           <div className="flex items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 p-1.5 text-emerald-100">
-              <AppLogo className="w-full h-full" />
-            </div>
+            <AppLogo />
             <div>
               <div className="font-bold text-white text-sm leading-tight uppercase truncate max-w-[138px]">
                 {currentUser.role === 'admin' 

@@ -1,0 +1,32 @@
+.cluster-banner-photos {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  opacity: .3;
+}
+
+.cluster-banner-photos img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cluster-banner-photos img[data-current="true"] { z-index: 1; }
+
+@media (min-width: 640px) {
+  .cluster-banner-photos { position: relative; z-index: auto; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cluster-banner-photos img[data-transition="true"] {
+    animation: cluster-banner-reveal 1050ms cubic-bezier(.22, .61, .36, 1) both;
+  }
+}
+
+@keyframes cluster-banner-reveal {
+  from { opacity: 0; transform: translateX(1.25%) scale(1.055); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}

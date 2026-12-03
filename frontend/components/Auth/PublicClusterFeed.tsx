@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownUp, Building2, Droplet, MapPin, Search, X, Zap } from 'lucide-react';
+import { ArrowDownUp, ArrowRight, Droplet, MapPin, Search, X, Zap } from 'lucide-react';
+import { ClusterBannerPhotos } from './ClusterBannerPhotos';
 import { getRoomPhotoUrls } from '../../lib/roomPhotos';
 import {
-  loadPublicClusters, loadPublicClusterRooms,
+  loadPublicClusters, loadPublicClusterRooms, loadPublicClusterBannerPhotos,
   type ClusterFilters, type FeedPage, type PublicCluster, type PublicRoom, type RoomStatusFilter,
 } from '../../lib/publicRentalFeed';
 import { RoomPhotoGallery } from './RoomPhotoGallery';
@@ -128,8 +129,10 @@ function ClusterDetail({ cluster, onClose, loadRooms, onViewingRequest }: {
   );
 }
 
-export function PublicClusterFeed({ loadClusters = loadPublicClusters, loadRooms = loadPublicClusterRooms, onViewingRequest }: {
+export function PublicClusterFeed({ loadClusters = loadPublicClusters, loadRooms = loadPublicClusterRooms,
+  loadBannerPhotos = loadPublicClusterBannerPhotos, onViewingRequest }: {
   loadClusters?: typeof loadPublicClusters; loadRooms?: typeof loadPublicClusterRooms;
+  loadBannerPhotos?: typeof loadPublicClusterBannerPhotos;
   onViewingRequest?: (room: ViewingRoom) => void;
 } = {}) {
   const [filters, setFilters] = useState(initialFilters);
@@ -162,29 +165,37 @@ export function PublicClusterFeed({ loadClusters = loadPublicClusters, loadRooms
 
   return (
     <section aria-labelledby="public-cluster-title" className="mx-auto w-full max-w-6xl">
-      <header className="rounded-3xl bg-linear-to-r from-emerald-950 to-emerald-900 px-5 pb-12 pt-7 text-white sm:px-9 sm:pt-10">
-        <h1 id="public-cluster-title" className="text-3xl font-bold tracking-tight sm:text-5xl">Tìm dãy trọ</h1>
-        <p className="mt-2 text-sm text-emerald-100 sm:text-base">So sánh giá thuê, điện nước và số phòng còn trống.</p>
+      <header className="relative isolate grid min-h-58 overflow-hidden rounded-3xl bg-[#0b4231] text-white sm:min-h-72 sm:grid-cols-2">
+        <div className="self-center px-6 pb-10 pt-7 sm:p-10 xl:p-12">
+          <h1 id="public-cluster-title" className="font-[Georgia,serif] text-[clamp(2.4rem,6vw,4.75rem)] leading-[.98] tracking-[-.055em]">Tìm phòng trọ<br />hợp với bạn.</h1>
+          <p className="mt-3 max-w-[36ch] text-sm text-emerald-50 sm:text-base">So sánh giá thuê, điện nước và phòng còn trống theo từng dãy trọ.</p>
+        </div>
+        <ClusterBannerPhotos loadPhotos={loadBannerPhotos} />
       </header>
-      <div role="search" aria-label="Tìm và lọc dãy trọ" className="relative mx-2 -mt-5 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:mx-5">
-        <label className="relative block">
+      <form role="search" aria-label="Tìm và lọc dãy trọ" onSubmit={(event) => {
+        event.preventDefault();
+        resultsTitle.current?.focus();
+      }} className="relative mx-2 -mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-emerald-950/10 bg-white p-2.5 shadow-lg shadow-emerald-950/5 sm:mx-6 md:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+        <label className="relative col-span-2 block md:col-span-1">
           <span className="sr-only">Tên dãy trọ hoặc địa chỉ</span>
           <Search size={18} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 text-slate-500" />
           <input type="search" maxLength={120} className={`${inputClass} w-full pl-10`} placeholder="Tên dãy trọ hoặc địa chỉ"
             value={filters.query} onChange={(event) => changeFilters({ query: event.target.value })} />
         </label>
-      </div>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
         <label><span className="sr-only">Khoảng giá thuê</span>
-          <select className={inputClass} value={filters.price} onChange={(event) => changeFilters({ price: event.target.value })}>
+          <select className={`${inputClass} w-full`} value={filters.price} onChange={(event) => changeFilters({ price: event.target.value })}>
             <option value=":">Mọi mức giá</option><option value=":2000000">Dưới 2 triệu</option>
             <option value="2000000:4000000">Từ 2 đến dưới 4 triệu</option><option value="4000000:6000000">Từ 4 đến dưới 6 triệu</option>
             <option value="6000000:">Từ 6 triệu</option>
           </select>
         </label>
-        <label className={`${buttonClass} bg-white`}><input type="checkbox" checked={filters.vacant}
-          className="size-4 accent-emerald-800" onChange={(event) => changeFilters({ vacant: event.target.checked })} /> Còn phòng trống</label>
-        <label className="relative sm:ml-auto">
+        <label className={`${buttonClass} cursor-pointer bg-white !gap-1.5 !px-2`}><input type="checkbox" checked={filters.vacant}
+          className="size-4 shrink-0 accent-emerald-800" onChange={(event) => changeFilters({ vacant: event.target.checked })} /> Còn phòng trống</label>
+        <button type="submit" className={`${buttonClass} col-span-2 !bg-emerald-900 !text-white hover:!bg-emerald-800 md:col-span-1`}>Tìm dãy trọ</button>
+      </form>
+      <div className="mb-3 mt-6 flex flex-wrap items-center justify-between gap-2">
+        <h2 ref={resultsTitle} tabIndex={-1} className="text-2xl font-bold tracking-tight text-emerald-950">Dãy trọ</h2>
+        <label className="relative">
           <span className="sr-only">Sắp xếp dãy trọ</span>
           <ArrowDownUp size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 text-slate-600" />
           <select className={`${inputClass} pl-9`} value={filters.sort} onChange={(event) => changeFilters({ sort: event.target.value })}>
@@ -192,39 +203,38 @@ export function PublicClusterFeed({ loadClusters = loadPublicClusters, loadRooms
           </select>
         </label>
       </div>
-      <h2 ref={resultsTitle} tabIndex={-1} className="mb-3 mt-6 text-xl font-bold">Dãy trọ</h2>
-      {error && <p role="alert" className="rounded-xl bg-white p-4">Chưa tải được danh sách dãy trọ. <button type="button" className={buttonClass} onClick={() => setRetry((value) => value + 1)}>Thử lại</button></p>}
-      {!error && !result && <p role="status">Đang tải danh sách dãy trọ…</p>}
+      {error && <p role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-950/10 bg-white p-4">Chưa tải được danh sách dãy trọ. <button type="button" className={buttonClass} onClick={() => setRetry((value) => value + 1)}>Thử lại</button></p>}
+      {!error && !result && <p role="status" className="rounded-2xl border border-emerald-950/10 bg-white p-4 text-slate-700">Đang tải danh sách dãy trọ…</p>}
       {result?.items.length === 0 && <p role="status" className="rounded-xl border border-dashed border-slate-300 bg-white p-4">Chưa tìm thấy dãy trọ. Bạn có thể đổi từ khóa hoặc mở rộng bộ lọc.</p>}
-      <ul className="space-y-3">
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {result?.items.map((cluster) => (
-          <li key={cluster.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:flex">
-            <div className="sm:w-1/3 sm:max-w-80 sm:shrink-0">
+          <li key={cluster.id} className="flex min-w-0 flex-col overflow-hidden rounded-[1.25rem] border border-emerald-950/10 bg-white shadow-sm">
+            <div className="relative">
               <RoomPhotoGallery room={{ id: cluster.id, roomNumber: cluster.ten, areaM2: 0, basePrice: 0, imageUrls: getRoomPhotoUrls([cluster.anh_bia]) }} />
+              <span className={`absolute left-3 top-3 rounded-full px-2.5 py-1 text-xs font-bold shadow-sm ${cluster.so_phong_trong ? 'bg-emerald-100 text-emerald-950' : 'bg-stone-100 text-stone-700'}`}>{cluster.so_phong_trong ? `${cluster.so_phong_trong} phòng trống` : 'Hết phòng trống'}</span>
             </div>
-            <div className="min-w-0 flex-1 space-y-2 p-4 sm:px-5">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <h3 className="text-lg font-bold [overflow-wrap:anywhere]">{cluster.ten}</h3>
-                <span className={`rounded-lg px-2 py-1 text-xs font-semibold ${cluster.so_phong_trong ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-100 text-slate-700'}`}>{cluster.so_phong_trong ? `${cluster.so_phong_trong} phòng trống` : 'Hết phòng trống'}</span>
-              </div>
-              <p className="flex items-start gap-2 text-sm text-slate-700 [overflow-wrap:anywhere]"><Building2 size={16} aria-hidden="true" className="mt-0.5 shrink-0" />{cluster.dia_chi || 'Chưa có địa chỉ'}</p>
-              <p className="text-lg font-bold text-emerald-900">
-                {cluster.gia_thap === null ? 'Chưa có giá thuê' : <>{number.format(cluster.gia_thap)}{cluster.gia_cao !== null && cluster.gia_cao !== cluster.gia_thap ? ` – ${number.format(cluster.gia_cao)}` : ''} <span className="text-sm font-medium">đ/tháng</span></>}
-              </p>
+            <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
+              <h3 className="text-lg font-bold tracking-tight text-emerald-950 [overflow-wrap:anywhere]">{cluster.ten}</h3>
+              <p className="flex items-start gap-2 text-sm text-slate-700 [overflow-wrap:anywhere]"><MapPin size={16} aria-hidden="true" className="mt-0.5 shrink-0" />{cluster.dia_chi || 'Chưa có địa chỉ'}</p>
               <div className="flex flex-wrap gap-2 text-sm text-slate-700">
                 <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1"><Zap size={15} aria-hidden="true" />Điện {cluster.gia_dien === null ? 'chưa có giá' : `${number.format(cluster.gia_dien)} đ/kWh`}</span>
                 <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2 py-1"><Droplet size={15} aria-hidden="true" />Nước {cluster.gia_nuoc === null ? 'chưa có giá' : `${number.format(cluster.gia_nuoc)} đ/m³`}</span>
               </div>
-              <div className="flex flex-wrap gap-2 pt-1">
+              <div className="mt-auto space-y-2 border-t border-emerald-950/10 pt-2">
+                <p className="font-bold text-emerald-900">
+                  {cluster.gia_thap === null ? 'Chưa có giá thuê' : <>{number.format(cluster.gia_thap)}{cluster.gia_cao !== null && cluster.gia_cao !== cluster.gia_thap ? ` – ${number.format(cluster.gia_cao)}` : ''} <span className="text-sm font-medium">đ/tháng</span></>}
+                </p>
+                <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={(event) => { trigger.current = event.currentTarget; setSelected(cluster); }}
-                  className={`${buttonClass} bg-emerald-900 text-white hover:bg-emerald-800`}>Xem dãy trọ</button>
-                <MapsLink address={cluster.dia_chi} />
+                  className={`${buttonClass} !bg-emerald-900 !text-white hover:!bg-emerald-800`}>Xem dãy trọ <ArrowRight size={15} aria-hidden="true" /></button>
+                  <MapsLink address={cluster.dia_chi} />
+                </div>
               </div>
             </div>
           </li>
         ))}
       </ul>
-      <Pagination page={page} hasNext={Boolean(result?.hasNext)} onPage={(next) => { setPage(next); resultsTitle.current?.focus(); }} />
+      {(page > 0 || result?.hasNext) && <Pagination page={page} hasNext={Boolean(result?.hasNext)} onPage={(next) => { setPage(next); resultsTitle.current?.focus(); }} />}
       {selected && <ClusterDetail cluster={selected} loadRooms={loadRooms} onViewingRequest={onViewingRequest} onClose={() => {
         setSelected(null);
         requestAnimationFrame(() => trigger.current?.focus());
