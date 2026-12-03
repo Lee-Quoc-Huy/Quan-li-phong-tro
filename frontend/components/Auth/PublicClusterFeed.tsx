@@ -33,8 +33,11 @@ function Pagination({ page, hasNext, onPage }: { page: number; hasNext: boolean;
   );
 }
 
-function ClusterDetail({ cluster, onClose, loadRooms }: {
+export type ViewingRoom = { id: string; name: string; houseName: string };
+
+function ClusterDetail({ cluster, onClose, loadRooms, onViewingRequest }: {
   cluster: PublicCluster; onClose: () => void; loadRooms: typeof loadPublicClusterRooms;
+  onViewingRequest?: (room: ViewingRoom) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [status, setStatus] = useState<RoomStatusFilter>('all');
@@ -109,6 +112,12 @@ function ClusterDetail({ cluster, onClose, loadRooms }: {
                 <h3 className="text-lg font-bold [overflow-wrap:anywhere]">{room.roomNumber}</h3>
                 <p className="font-semibold text-emerald-900">{room.basePrice > 0 ? `${number.format(room.basePrice)} đ/tháng` : 'Chưa có giá thuê'}</p>
                 {room.areaM2 > 0 && <p className="text-sm text-slate-700">{number.format(room.areaM2)} m²</p>}
+                {room.status === 'available' && onViewingRequest && (
+                  <button type="button" className={`${buttonClass} bg-emerald-900 text-white hover:bg-emerald-800`}
+                    onClick={() => { onClose(); onViewingRequest({ id: room.id, name: room.roomNumber, houseName: cluster.ten }); }}>
+                    Đăng ký xem phòng
+                  </button>
+                )}
               </div>
             </li>
           ))}
@@ -119,8 +128,9 @@ function ClusterDetail({ cluster, onClose, loadRooms }: {
   );
 }
 
-export function PublicClusterFeed({ loadClusters = loadPublicClusters, loadRooms = loadPublicClusterRooms }: {
+export function PublicClusterFeed({ loadClusters = loadPublicClusters, loadRooms = loadPublicClusterRooms, onViewingRequest }: {
   loadClusters?: typeof loadPublicClusters; loadRooms?: typeof loadPublicClusterRooms;
+  onViewingRequest?: (room: ViewingRoom) => void;
 } = {}) {
   const [filters, setFilters] = useState(initialFilters);
   const [page, setPage] = useState(0);
@@ -215,7 +225,7 @@ export function PublicClusterFeed({ loadClusters = loadPublicClusters, loadRooms
         ))}
       </ul>
       <Pagination page={page} hasNext={Boolean(result?.hasNext)} onPage={(next) => { setPage(next); resultsTitle.current?.focus(); }} />
-      {selected && <ClusterDetail cluster={selected} loadRooms={loadRooms} onClose={() => {
+      {selected && <ClusterDetail cluster={selected} loadRooms={loadRooms} onViewingRequest={onViewingRequest} onClose={() => {
         setSelected(null);
         requestAnimationFrame(() => trigger.current?.focus());
       }} />}

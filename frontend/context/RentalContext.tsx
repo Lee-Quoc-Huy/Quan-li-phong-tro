@@ -12,6 +12,7 @@ import { db, sanitizeForFirestore } from '../lib/firebase';
 import {
   isSupabaseConfigured,
   verifyUserWithSupabase,
+  supabase,
   saveProfileToSupabase,
   fetchUsersFromSupabase,
   resetPasswordWithEmailAndCccd,
@@ -68,6 +69,7 @@ import {
 const roomPhotoKey = (landlordId: string, roomId: string) => JSON.stringify([landlordId, roomId]);
 
 interface RentalContextType {
+  acceptVerifiedAccount: (user: User) => Promise<void>;
   // Current active session & auth
   isAuthenticated: boolean;
   isSupabaseConnected: boolean;
@@ -1089,6 +1091,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   const logout = () => {
+    void supabase?.auth.signOut({ scope: 'local' });
     setIsAuthenticated(false);
     setCurrentUser(DEFAULT_EMPTY_USER);
     localStorage.removeItem(`${STORAGE_KEY}_current_user`);
@@ -3232,6 +3235,12 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   return (
     <RentalContext.Provider
       value={{
+        acceptVerifiedAccount: async (user) => {
+          await saveUserToFirestore(user);
+          setUsers((previous) => [...previous.filter((entry) => entry.id !== user.id), user]);
+          setCurrentUser(user);
+          setIsAuthenticated(true);
+        },
         isAuthenticated,
         isSupabaseConnected: isSupabaseConfigured(),
         login,

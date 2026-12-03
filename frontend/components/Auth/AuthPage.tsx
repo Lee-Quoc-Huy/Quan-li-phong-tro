@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRental } from '../../context/RentalContext';
 import { AppLogo } from '../Common/AppLogo';
 import { PublicClusterFeed } from './PublicClusterFeed';
+import { supabase } from '../../lib/supabase';
+import { getVerifiedRentalAccount } from '../../lib/rentalViewings';
+import type { ViewingRoom } from './PublicClusterFeed';
 import './AuthPage.css';
 import { UserRole } from '../../types';
 import { 
@@ -27,9 +30,9 @@ import {
   Code2
 } from 'lucide-react';
 
-export const AuthPage: React.FC = () => {
+export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void }> = ({ onViewingRequest }) => {
   const {
-    login, registerUser, users, isSupabaseConnected, resetPasswordByEmailAndCccd,
+    login, registerUser, users, isSupabaseConnected, resetPasswordByEmailAndCccd, acceptVerifiedAccount,
   } = useRental();
 
   const [activeMode, setActiveMode] = useState<'login' | 'register' | 'forgot-password'>('login');
@@ -68,6 +71,24 @@ export const AuthPage: React.FC = () => {
   const [showSqlModal, setShowSqlModal] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
 
+  const finishVerifiedLogin = async () => {
+    const account = await getVerifiedRentalAccount();
+    if ('id' in account && account.status === 'active') {
+      await acceptVerifiedAccount(account);
+      return;
+    }
+    setShowAuth(true);
+    setLoginSuccess(account.status === 'pending' ? 'Hồ sơ chủ trọ đang chờ quản trị viên duyệt.' : null);
+    setLoginError(account.status === 'rejected' ? 'Hồ sơ chủ trọ đã bị từ chối.'
+      : account.status === 'locked' ? 'Tài khoản hiện không hoạt động.' : null);
+  };
+
+  useEffect(() => {
+    void supabase?.auth.getSession().then(async ({ data }) => {
+      if (data.session) await finishVerifiedLogin();
+    }).catch((error) => { setShowAuth(true); setLoginError(error.message); });
+  }, []);
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
@@ -80,6 +101,16 @@ export const AuthPage: React.FC = () => {
 
     setIsSubmitting(true);
     try {
+      if (supabase && loginIdentifier.includes('@')) {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: loginIdentifier.trim().toLowerCase(), password: loginPassword,
+        });
+        if (data.session) {
+          await finishVerifiedLogin();
+          return;
+        }
+        if (error && error.code !== 'invalid_credentials') throw error;
+      }
       const res = await login(loginIdentifier, loginPassword);
       setIsSubmitting(false);
 
@@ -89,8 +120,9 @@ export const AuthPage: React.FC = () => {
         setLoginSuccess(res.message);
       }
     } catch (err: any) {
-      setIsSubmitting(false);
       setLoginError(err.message || 'Lỗi kết nối cơ sở dữ liệu khi xác thực tài khoản!');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -98,8 +130,8 @@ export const AuthPage: React.FC = () => {
     e.preventDefault();
     setRegError(null);
 
-    if (!regName.trim() || !regPhone.trim() || !regEmail.trim() || !regIdCard.trim()) {
-      setRegError('Vui lòng điền đầy đủ Họ tên, Số điện thoại, Email và Số CCCD!');
+    if (!regName.trim() || !regPhone.trim() || !regEmail.trim() || (!supabase && !regIdCard.trim())) {
+      setRegError('Vui lòng điền đầy đủ thông tin bắt buộc.');
       return;
     }
 
@@ -108,7 +140,7 @@ export const AuthPage: React.FC = () => {
       return;
     }
 
-    if (!/^\d{10,13}$/.test(regIdCard.trim())) {
+    if (!supabase && !/^\d{10,13}$/.test(regIdCard.trim())) {
       setRegError('Số CCCD bắt buộc phải từ 10 đến 13 chữ số!');
       return;
     }
@@ -125,6 +157,22 @@ export const AuthPage: React.FC = () => {
 
     setIsSubmitting(true);
     try {
+      if (supabase) {
+        const { data, error } = await supabase.auth.signUp({
+          email: regEmail.trim().toLowerCase(), password: regPassword.trim(),
+          options: { emailRedirectTo: window.location.origin, data: {
+            intent: regRole, name: regName.trim(), phone: regPhone.trim(),
+            houseName: regHouseName.trim(), houseAddress: regHouseAddress.trim(),
+          } },
+        });
+        if (error) throw error;
+        setActiveMode('login');
+        setLoginIdentifier(regEmail.trim());
+        if (data.session) await finishVerifiedLogin();
+        else setLoginSuccess('Mở email xác minh để hoàn tất đăng ký.');
+        return;
+      }
+      if (regRole === 'landlord') throw new Error('Cần kết nối Supabase để gửi hồ sơ chủ trọ.');
       const res = await registerUser({
         name: regName,
         phone: regPhone,
@@ -141,8 +189,9 @@ export const AuthPage: React.FC = () => {
         setRegError(res.message);
       }
     } catch (err: any) {
-      setIsSubmitting(false);
       setRegError(err.message || 'Lỗi đăng ký tài khoản!');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -230,7 +279,12 @@ export const AuthPage: React.FC = () => {
 
       <main className="relative isolate overflow-clip">
         <div id="public-feed-panel" className="public-view public-view--feed min-h-[calc(100dvh-4.25rem)] bg-[#f7f8f4] px-4 pb-12 pt-6 text-slate-900 sm:px-6 sm:pt-9" data-inactive={showAuth} inert={showAuth}>
-          <PublicClusterFeed />
+          <PublicClusterFeed onViewingRequest={(room) => {
+            onViewingRequest(room);
+            setActiveMode('login');
+            setLoginSuccess('Đăng nhập bằng email để tiếp tục đặt lịch xem phòng.');
+            setShowAuth(true);
+          }} />
         </div>
 
       <div id="account-panel" className="public-view public-view--account px-4 pb-12 pt-6 sm:px-6" data-inactive={!showAuth} inert={!showAuth}>
@@ -507,7 +561,7 @@ export const AuthPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="space-y-1">
+                  {!supabase && <div className="space-y-1">
                     <label className="block text-xs font-bold text-slate-700">
                       Số CCCD / CMND: * (10-13 số)
                     </label>
@@ -522,7 +576,7 @@ export const AuthPage: React.FC = () => {
                         className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono"
                       />
                     </div>
-                  </div>
+                  </div>}
                 </div>
 
                 {/* Additional Landlord Fields */}

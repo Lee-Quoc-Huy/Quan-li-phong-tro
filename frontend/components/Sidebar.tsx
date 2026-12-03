@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 
 interface SidebarProps {
+  rentalUnread?: number;
   activeTab: string;
   onNavigateTab: (tab: string) => void;
   isOpenMobile: boolean;
@@ -42,7 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNavigateTab,
   isOpenMobile,
   onCloseMobile,
-  onOpenNotifications
+  onOpenNotifications, rentalUnread = 0,
 }) => {
   const { 
     currentUser, 
@@ -86,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const landlordLinks: SidebarLink[] = [
     { id: 'dashboard', label: 'Tổng quan', icon: Home },
     { id: 'rooms', label: 'Phòng trọ', icon: DoorClosed },
+    { id: 'viewings', label: 'Lịch xem trọ', icon: DoorClosed },
     { id: 'tenants', label: 'Yêu cầu tham gia', icon: UserPlus, badge: pendingJoinCount > 0 ? pendingJoinCount : null },
     { id: 'all_tenants', label: 'Khách thuê & Hợp đồng', icon: Users },
     { id: 'invoices', label: 'Hóa đơn', icon: DollarSign, badge: pendingInvoicesCount > 0 ? pendingInvoicesCount : null },
@@ -104,12 +106,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'contract', label: 'Hợp đồng thuê', icon: FileText },
     { id: 'issues', label: 'Báo sự cố hư hỏng', icon: Wrench },
     { id: 'join', label: 'Nhập mã chủ trọ', icon: KeyRound },
+    { id: 'viewings', label: 'Lịch xem phòng', icon: DoorClosed },
     { id: 'profile', label: 'Cài đặt hồ sơ', icon: UserCog },
   ];
 
   // Admin Navigation Links
   const adminLinks: SidebarLink[] = [
     { id: 'dashboard', label: 'Quản trị hệ thống', icon: Shield },
+    { id: 'approve-landlords', label: 'Duyệt chủ trọ', icon: UserPlus },
     { id: 'profile', label: 'Cài đặt hồ sơ', icon: UserCog },
   ];
 
@@ -246,6 +250,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              {currentUser.role === 'tenant' && (
+                <button type="button" onClick={() => onNavigateTab('browse')} className="text-xs font-semibold text-emerald-800 hover:underline">Xem trọ</button>
+              )}
               <button
                 onClick={() => {
                   if (window.confirm(`Bạn có chắc chắn muốn đăng xuất khỏi tài khoản ${currentUser.name}?`)) {
@@ -285,7 +292,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title="Thông báo"
             >
               <Bell className="w-4 h-4" />
-              {unreadNotifsCount > 0 && (
+              {unreadNotifsCount + rentalUnread > 0 && (
                 <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-500" />
               )}
             </button>

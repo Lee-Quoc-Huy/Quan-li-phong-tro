@@ -16,9 +16,11 @@ import { AppNotification } from '../../types';
 interface NotificationDrawerProps {
   isOpen: boolean;
   onClose: () => void;
+  rentalAlerts?: { id: string; kind: string; text_body: string; read_at: string | null }[];
+  onOpenRentalAlert?: (kind: string) => void;
 }
 
-export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, onClose }) => {
+export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, onClose, rentalAlerts = [], onOpenRentalAlert }) => {
   const { notifications, markNotificationAsRead, markAllNotificationsAsRead } = useRental();
 
   if (!isOpen) return null;
@@ -55,7 +57,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, 
               <div>
                 <h3 className="font-bold text-slate-900 text-sm">Trung Tâm Thông Báo</h3>
                 <p className="text-[11px] text-slate-500">
-                  {notifications.filter((n) => !n.isRead).length} thông báo mới
+                  {notifications.filter((n) => !n.isRead).length + rentalAlerts.filter((item) => !item.read_at).length} thông báo mới
                 </p>
               </div>
             </div>
@@ -79,7 +81,12 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, 
 
           {/* List */}
           <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-            {notifications.length === 0 ? (
+            {rentalAlerts.map((item) => <button type="button" key={item.id}
+              onClick={() => onOpenRentalAlert?.(item.kind)}
+              className={`block w-full rounded-xl border border-slate-200 p-3 text-left text-sm ${item.read_at ? 'bg-white' : 'bg-emerald-50'}`}>
+              {item.text_body}
+            </button>)}
+            {notifications.length === 0 && rentalAlerts.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-64 text-slate-400 text-center">
                 <Bell className="w-8 h-8 mb-2 opacity-40" />
                 <p className="text-xs">Không có thông báo nào</p>

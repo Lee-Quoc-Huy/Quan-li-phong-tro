@@ -4,6 +4,8 @@ import { AppLogo } from './Common/AppLogo';
 import { Menu, Bell, User, LogOut, Copy, Check, ShieldAlert, RefreshCw } from 'lucide-react';
 
 interface MobileHeaderProps {
+  onBrowse?: () => void;
+  rentalUnread?: number;
   onToggleSidebar: () => void;
   onOpenNotifications: () => void;
 }
@@ -11,6 +13,8 @@ interface MobileHeaderProps {
 export const MobileHeader: React.FC<MobileHeaderProps> = ({
   onToggleSidebar,
   onOpenNotifications,
+  onBrowse,
+  rentalUnread = 0,
 }) => {
   const { currentUser, settings, currentHouseName, joinRequests, unreadNotifsCount, logout, regenerateHostCode } = useRental();
   const [copiedCode, setCopiedCode] = useState(false);
@@ -81,6 +85,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
 
       {/* Right: Actions */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {onBrowse && <button type="button" onClick={onBrowse} className="min-h-11 rounded-lg px-2 text-xs font-semibold text-emerald-800">Xem trọ</button>}
         {/* Notification Bell */}
         <button
           onClick={onOpenNotifications}
@@ -88,9 +93,9 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
           aria-label="Thông báo"
         >
           <Bell className="w-5 h-5" />
-          {unreadNotifsCount > 0 && (
+          {unreadNotifsCount + rentalUnread > 0 && (
             <span className="absolute top-1 right-1 px-1.5 py-0.2 text-[9px] font-bold bg-amber-500 text-white rounded-full border border-white">
-              {unreadNotifsCount}
+              {unreadNotifsCount + rentalUnread}
             </span>
           )}
         </button>

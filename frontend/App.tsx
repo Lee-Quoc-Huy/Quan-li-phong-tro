@@ -28,19 +28,57 @@ import { LandlordIssues } from './components/RoleLandlord/LandlordIssues';
 import { AdminDashboard } from './components/RoleAdmin/AdminDashboard';
 import { AuthPage } from './components/Auth/AuthPage';
 import { UserProfileSettings } from './components/Common/UserProfileSettings';
+import { PublicClusterFeed, type ViewingRoom } from './components/Auth/PublicClusterFeed';
+import { AppointmentList, LandlordApprovals, ViewingForm } from './components/RentalAppointments';
+import { rentalRpc } from './lib/rentalViewings';
+
+const pendingViewingKey = 'rental_pending_viewing';
+function getPendingViewing(): ViewingRoom | null {
+  try {
+    const room = JSON.parse(sessionStorage.getItem(pendingViewingKey) || 'null');
+    return room && typeof room.id === 'string' && typeof room.name === 'string' && typeof room.houseName === 'string' ? room : null;
+  } catch { return null; }
+}
 
 const MainApp: React.FC = () => {
   const { currentUser, settings, isAuthenticated } = useRental();
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isNotifDrawerOpen, setIsNotifDrawerOpen] = useState(false);
+  const [viewing, setViewing] = useState<ViewingRoom | null>(getPendingViewing);
+  const [viewingSent, setViewingSent] = useState(false);
+  const [alerts, setAlerts] = useState<{ id: string; kind: string; text_body: string; read_at: string | null }[]>([]);
+
+  React.useEffect(() => {
+    if (!isAuthenticated) { setAlerts([]); return; }
+    let cancelled = false;
+    const refresh = () => void rentalRpc<typeof alerts>('rental_alerts').then((items) => {
+      if (!cancelled) setAlerts(items);
+    }).catch(() => {});
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [isAuthenticated, currentUser.id]);
+
+  function selectViewing(room: ViewingRoom | null) {
+    setViewing(room);
+    if (room) sessionStorage.setItem(pendingViewingKey, JSON.stringify(room));
+    else sessionStorage.removeItem(pendingViewingKey);
+  }
 
   if (!isAuthenticated) {
-    return <AuthPage />;
+    return <AuthPage onViewingRequest={selectViewing} />;
   }
 
   // Render role view contents
   const renderContent = () => {
+    if (activeTab === 'browse' && currentUser.role === 'tenant') {
+      return <PublicClusterFeed onViewingRequest={selectViewing} />;
+    }
+    if (activeTab === 'viewings' && currentUser.role !== 'admin') {
+      return <AppointmentList user={currentUser} sent={viewingSent} />;
+    }
+    if (activeTab === 'approve-landlords' && currentUser.role === 'admin') return <LandlordApprovals />;
     if (activeTab === 'profile') {
       return <UserProfileSettings />;
     }
@@ -98,6 +136,7 @@ const MainApp: React.FC = () => {
       {/* Left Sidebar (Desktop & Mobile Drawer) */}
       <Sidebar
         activeTab={activeTab}
+        rentalUnread={alerts.filter((item) => !item.read_at).length}
         onNavigateTab={(tab) => {
           setActiveTab(tab);
           setIsMobileSidebarOpen(false);
@@ -112,6 +151,8 @@ const MainApp: React.FC = () => {
         
         {/* Mobile Header (Hidden on lg screens) */}
         <MobileHeader
+          onBrowse={currentUser.role === 'tenant' ? () => setActiveTab('browse') : undefined}
+          rentalUnread={alerts.filter((item) => !item.read_at).length}
           onToggleSidebar={() => setIsMobileSidebarOpen(true)}
           onOpenNotifications={() => setIsNotifDrawerOpen(true)}
         />
@@ -137,7 +178,18 @@ const MainApp: React.FC = () => {
       <NotificationDrawer
         isOpen={isNotifDrawerOpen}
         onClose={() => setIsNotifDrawerOpen(false)}
+        rentalAlerts={alerts}
+        onOpenRentalAlert={(kind) => {
+          setIsNotifDrawerOpen(false);
+          setActiveTab(kind === 'application' ? 'approve-landlords' : 'viewings');
+          void rentalRpc<typeof alerts>('rental_alerts', { mark_read: true }).then(setAlerts).catch(() => {});
+        }}
       />
+      {viewing && currentUser.role === 'tenant' && (
+        <ViewingForm room={viewing} user={currentUser} onClose={() => selectViewing(null)} onSent={() => {
+          selectViewing(null); setViewingSent(true); setActiveTab('viewings');
+        }} />
+      )}
 
       {/* Emergency modal if active */}
       <EmergencyAlertModal />
