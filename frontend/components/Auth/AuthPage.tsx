@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useRental } from '../../context/RentalContext';
 import { AppLogo } from '../Common/AppLogo';
-import { PublicRoomFeed } from './PublicRoomFeed';
+import { PublicClusterFeed } from './PublicClusterFeed';
 import './AuthPage.css';
 import { UserRole } from '../../types';
 import { 
@@ -30,7 +30,6 @@ import {
 export const AuthPage: React.FC = () => {
   const {
     login, registerUser, users, isSupabaseConnected, resetPasswordByEmailAndCccd,
-    publicRoomListings, isLoadingPublicRooms,
   } = useRental();
 
   const [activeMode, setActiveMode] = useState<'login' | 'register' | 'forgot-password'>('login');
@@ -231,7 +230,7 @@ export const AuthPage: React.FC = () => {
 
       <main className="relative isolate overflow-clip">
         <div id="public-feed-panel" className="public-view public-view--feed min-h-[calc(100dvh-4.25rem)] bg-[#f7f8f4] px-4 pb-12 pt-6 text-slate-900 sm:px-6 sm:pt-9" data-inactive={showAuth} inert={showAuth}>
-          <PublicRoomFeed listings={publicRoomListings} isLoading={isLoadingPublicRooms} />
+          <PublicClusterFeed />
         </div>
 
       <div id="account-panel" className="public-view public-view--account px-4 pb-12 pt-6 sm:px-6" data-inactive={!showAuth} inert={!showAuth}>

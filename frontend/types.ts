@@ -173,6 +173,7 @@ export interface LandlordSettings {
   landlordId: string;
   houseName: string;
   houseAddress: string;
+  houseCoverUrl?: string | null;
   hostCode: string; // 10-char alphanumeric code (e.g., LUX89K209A)
   
   // Feature flags controlled by Admin or customized for landlord

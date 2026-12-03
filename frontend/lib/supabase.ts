@@ -395,6 +395,7 @@ export async function saveProfileToSupabase(user: User): Promise<boolean> {
           password_hash: user.passwordHash || undefined,
           avatar: user.avatar,
           host_code: user.hostCode,
+          trang_thai: user.status,
         },
         { onConflict: 'ma_chu_tro' }
       );
@@ -510,22 +511,53 @@ export async function fetchUsersFromSupabase(): Promise<User[] | null> {
 /**
  * Đồng bộ thông tin khu trọ (khu_tro) lên Supabase SQL
  */
-export async function saveClusterToSupabase(landlordId: string, houseName: string, houseAddress: string): Promise<boolean> {
+export async function saveClusterToSupabase(landlordId: string, houseName: string, houseAddress?: string, coverUrl?: string | null): Promise<boolean> {
   if (!supabase) return false;
   try {
     const clusterId = `khu_${landlordId}`;
-    await supabase.from('khu_tro').upsert({
+    const { error } = await supabase.from('khu_tro').upsert({
       ma_khu: clusterId,
       ma_chu_tro: landlordId,
       ten_khu: houseName || 'Dãy Trọ Của Tôi',
-      dia_chi: houseAddress || '',
+      ...(houseAddress !== undefined ? { dia_chi: houseAddress } : {}),
+      ...(coverUrl !== undefined ? { anh_bia_url: getRoomPhotoUrls([coverUrl])[0] ?? null } : {}),
       mo_ta: 'Khu trọ quản lý tự động hệ thống',
-    }, { onConflict: 'ma_khu' });
+    }, { onConflict: 'ma_khu', ignoreDuplicates: houseAddress === undefined && coverUrl === undefined });
+    if (error) throw error;
     return true;
   } catch (err) {
     console.error('Lỗi lưu khu trọ vào Supabase:', err);
     return false;
   }
+}
+
+export async function savePublicUtilityRates(landlordId: string, electricity: number, water: number) {
+  if (!supabase) return false;
+  const { error } = await supabase.from('dich_vu').upsert([
+    { ma_dv: `dv_dien_${landlordId}`, ten_dv: 'Điện sinh hoạt', don_gia: electricity },
+    { ma_dv: `dv_nuoc_${landlordId}`, ten_dv: 'Nước sinh hoạt', don_gia: water },
+  ], { onConflict: 'ma_dv' });
+  return !error;
+}
+
+export async function fetchHouseCover(landlordId: string) {
+  if (!supabase) return null;
+  const { data, error } = await supabase.from('khu_tro').select('anh_bia_url')
+    .eq('ma_khu', `khu_${landlordId}`).eq('ma_chu_tro', landlordId).maybeSingle();
+  if (error) throw error;
+  return getRoomPhotoUrls([data?.anh_bia_url])[0] ?? null;
+}
+
+export async function updatePublicLandlordStatus(landlordId: string, status: User['status']) {
+  if (!supabase) return;
+  const { error } = await supabase.from('chu_tro').update({ trang_thai: status }).eq('ma_chu_tro', landlordId);
+  if (error) console.error('Lỗi đồng bộ trạng thái chủ trọ:', error);
+}
+
+export async function deletePublicRoomFromSupabase(roomId: string, landlordId: string) {
+  if (!supabase) return true;
+  const { error } = await supabase.from('phong').delete().eq('ma_phong', roomId).eq('ma_chu_tro', landlordId);
+  return !error;
 }
 
 /**
@@ -535,7 +567,7 @@ export async function saveRoomToSupabase(room: any, landlordId: string, houseNam
   if (!supabase) return false;
   try {
     const clusterId = `khu_${landlordId}`;
-    await saveClusterToSupabase(landlordId, houseName || 'Dãy Trọ Của Tôi', '');
+    if (!(await saveClusterToSupabase(landlordId, houseName || 'Dãy Trọ Của Tôi'))) return false;
 
     let photoDetails: { chi_tiet?: Record<string, unknown> } = {};
     if (room.imageUrls !== undefined) {

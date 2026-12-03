@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useRental } from '../../context/RentalContext';
+import { maxRoomPhotoBytes, roomPhotoTypes, roomPhotoUploadConfigured, uploadRoomPhoto } from '../../lib/roomPhotos';
 import { 
   DollarSign, 
   Zap, 
@@ -25,7 +26,8 @@ import {
 
 export const LandlordPricing: React.FC = () => {
   const { 
-    settings, 
+    settings,
+    isSupabaseConnected,
     updatePricing, 
     notifications, 
     broadcastNotice,
@@ -36,6 +38,10 @@ export const LandlordPricing: React.FC = () => {
 
   const [houseName, setHouseName] = useState(settings.houseName || '');
   const [houseAddress, setHouseAddress] = useState(settings.houseAddress || '');
+  const [coverChange, setCoverChange] = useState<File | string | null>();
+  const [coverPreview, setCoverPreview] = useState('');
+  const [savingPricing, setSavingPricing] = useState(false);
+  const [pricingError, setPricingError] = useState('');
   const [electricityRate, setElectricityRate] = useState(settings.electricityRate);
   const [waterRate, setWaterRate] = useState(settings.waterRate);
   const [garbageFee, setGarbageFee] = useState(settings.garbageFee);
@@ -110,10 +116,19 @@ export const LandlordPricing: React.FC = () => {
     }
     // 3. Nếu là lệnh xóa khách / trả phòng (DELETE)
     else if (payload.action === "DELETE") {
-      var targetId = payload.tenant ? (payload.tenant.id || payload.tenant.phone) : "";
+      var targetTenant = payload.tenant || payload.data || {};
+      var targetPhone = targetTenant.phone ? String(targetTenant.phone).trim() : "";
+      var targetRoom = targetTenant.roomNumber ? String(targetTenant.roomNumber).trim() : "";
+      var targetId = targetTenant.id ? String(targetTenant.id).trim() : "";
       var rows = sheet.getDataRange().getValues();
       for (var i = rows.length - 1; i >= 1; i--) {
-        if (rows[i][2] == targetId || rows[i][0] == targetId) {
+        var rowRoom = String(rows[i][0] || "").trim();
+        var rowPhone = String(rows[i][2] || "").trim();
+        if (
+          (targetPhone && rowPhone === targetPhone) ||
+          (targetRoom && rowRoom === targetRoom) ||
+          (targetId && (rowPhone === targetId || rowRoom === targetId))
+        ) {
           sheet.deleteRow(i + 1);
         }
       }
@@ -145,19 +160,47 @@ export const LandlordPricing: React.FC = () => {
     setSyncEnabled(settings.googleSheetSyncEnabled !== false);
   }, [settings]);
 
-  const handleSavePricing = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!(coverChange instanceof File)) {
+      setCoverPreview(coverChange === undefined ? settings.houseCoverUrl || '' : coverChange || '');
+      return;
+    }
+    const url = URL.createObjectURL(coverChange);
+    setCoverPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [coverChange, settings.houseCoverUrl]);
+
+  const handleSavePricing = async (e: React.FormEvent) => {
     e.preventDefault();
-    updatePricing({
-      houseName: houseName.trim() || settings.houseName,
-      houseAddress: houseAddress.trim() || settings.houseAddress,
-      electricityRate: Number(electricityRate),
-      waterRate: Number(waterRate),
-      garbageFee: Number(garbageFee),
-      internetFee: Number(internetFee),
-      serviceFee: Number(serviceFee),
-    });
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 3000);
+    if (savingPricing) return;
+    setSavingPricing(true);
+    setPricingError('');
+    setSaveSuccess(false);
+    try {
+      let coverUrl = coverChange;
+      if (coverUrl instanceof File) {
+        coverUrl = await uploadRoomPhoto(coverUrl);
+        setCoverChange(coverUrl);
+      }
+      const saved = await updatePricing({
+        houseName: houseName.trim() || settings.houseName,
+        houseAddress: houseAddress.trim(),
+        electricityRate: Number(electricityRate),
+        waterRate: Number(waterRate),
+        garbageFee: Number(garbageFee),
+        internetFee: Number(internetFee),
+        serviceFee: Number(serviceFee),
+        ...(coverUrl !== undefined ? { houseCoverUrl: coverUrl } : {}),
+      });
+      if (!saved) throw new Error('Chưa đồng bộ xong thông tin dãy trọ với Supabase. Hãy thử lưu lại.');
+      setCoverChange(undefined);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 3000);
+    } catch (error) {
+      setPricingError(error instanceof Error ? error.message : 'Chưa lưu được thông tin dãy trọ. Hãy thử lại.');
+    } finally {
+      setSavingPricing(false);
+    }
   };
 
   const handleSaveGoogleSheetConfig = (e: React.FormEvent) => {
@@ -353,7 +396,6 @@ export const LandlordPricing: React.FC = () => {
             </div>
             <input
               type="url"
-              required
               value={webhookUrl}
               onChange={(e) => setWebhookUrl(e.target.value)}
               placeholder="https://script.google.com/macros/s/AKfycb.../exec"
@@ -403,6 +445,7 @@ export const LandlordPricing: React.FC = () => {
             Thông Tin Dãy Trọ & Biểu Phí Dịch Vụ
           </h2>
 
+          <fieldset disabled={savingPricing} className="min-w-0 space-y-4">
           <div className="space-y-3 p-3 bg-teal-50/50 rounded-xl border border-teal-100">
             <div className="space-y-1">
               <label className="text-slate-700 font-semibold block">Tên Dãy Trọ của bạn:</label>
@@ -414,6 +457,31 @@ export const LandlordPricing: React.FC = () => {
                 placeholder="Ví dụ: Trọ 1, Nhà Trọ Hoa Mai, ..."
                 className="w-full px-3 py-2 rounded-xl bg-white border border-teal-300 text-slate-900 font-semibold outline-none focus:ring-2 focus:ring-teal-500"
               />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="house-cover" className="block font-semibold text-slate-700">Ảnh bìa dãy trọ</label>
+              <p id="house-cover-help" className="text-slate-600">
+                {isSupabaseConnected && roomPhotoUploadConfigured
+                  ? 'Ảnh JPG, PNG hoặc WebP tối đa 8 MB. Ảnh này hiển thị trên trang tìm dãy trọ.'
+                  : 'Cần kết nối Supabase và Cloudinary để thêm ảnh bìa.'}
+              </p>
+              {coverPreview && <img src={coverPreview} alt="Ảnh bìa dãy trọ" className="aspect-video w-full rounded-xl object-cover" />}
+              <input id="house-cover" type="file" accept={roomPhotoTypes.join(',')} aria-describedby="house-cover-help"
+                disabled={!isSupabaseConnected || !roomPhotoUploadConfigured}
+                className="block min-h-11 w-full rounded-xl border border-teal-200 bg-white p-2 file:mr-2 file:rounded-lg file:border-0 file:bg-teal-50 file:p-2 file:font-semibold file:text-teal-900 disabled:opacity-60"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (!file) return;
+                  if (!roomPhotoTypes.includes(file.type) || file.size === 0 || file.size > maxRoomPhotoBytes) {
+                    setPricingError('Chọn ảnh JPG, PNG hoặc WebP tối đa 8 MB.');
+                    return;
+                  }
+                  setPricingError('');
+                  setCoverChange(file);
+                }}
+              />
+              {coverPreview && <button type="button" onClick={() => setCoverChange(null)} className="min-h-11 font-semibold text-rose-700 hover:underline">Gỡ ảnh bìa</button>}
             </div>
             <div className="space-y-1">
               <label className="text-slate-700 font-semibold block">Địa chỉ Dãy Trọ:</label>
@@ -491,12 +559,15 @@ export const LandlordPricing: React.FC = () => {
             />
           </div>
 
+          </fieldset>
+          {pricingError && <p role="alert" className="text-sm text-rose-700">{pricingError}</p>}
           <div className="pt-2">
             <button
               type="submit"
+              disabled={savingPricing}
               className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-2xs transition-all"
             >
-              Lưu & Cập Nhật Biểu Phí
+              {savingPricing ? 'Đang lưu thông tin…' : 'Lưu & Cập Nhật Biểu Phí'}
             </button>
           </div>
         </form>

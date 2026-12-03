@@ -17,6 +17,10 @@ import {
   resetPasswordWithEmailAndCccd,
   changePasswordInSupabase,
   saveClusterToSupabase,
+  savePublicUtilityRates,
+  fetchHouseCover,
+  deletePublicRoomFromSupabase,
+  updatePublicLandlordStatus,
   saveRoomToSupabase,
   fetchRoomPhotosFromSupabase,
   saveInvoiceToSupabase,
@@ -30,7 +34,6 @@ import {
 import {
   User,
   Room,
-  PublicRoomListing,
   Contract,
   Invoice,
   IssueTicket,
@@ -91,8 +94,6 @@ interface RentalContextType {
   currentHouseName: string;
   settings: LandlordSettings;
   rooms: Room[];
-  publicRoomListings: PublicRoomListing[];
-  isLoadingPublicRooms: boolean;
   contracts: Contract[];
   invoices: Invoice[];
   issues: IssueTicket[];
@@ -139,7 +140,7 @@ interface RentalContextType {
   deleteRoom: (roomId: string) => void;
   
   // Actions - Pricing & Broadcast
-  updatePricing: (updates: Partial<LandlordSettings>, sendBroadcastNotice?: boolean) => void;
+  updatePricing: (updates: Partial<LandlordSettings>, sendBroadcastNotice?: boolean) => Promise<boolean>;
   broadcastNotice: (title: string, message: string, priority?: 'normal' | 'high' | 'urgent') => void;
   
   // Actions - Contract Management
@@ -272,10 +273,9 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   });
 
   const [roomPhotos, setRoomPhotos] = useState<Record<string, string[]>>({});
-  const [isLoadingPublicRooms, setIsLoadingPublicRooms] = useState(isSupabaseConfigured);
 
   useEffect(() => {
-    if (!isSupabaseConfigured()) return;
+    if (!isSupabaseConfigured() || !isAuthenticated) return;
     let cancelled = false;
     fetchRoomPhotosFromSupabase()
       .then((photos) => {
@@ -285,10 +285,9 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         ]));
         setRoomPhotos((previous) => ({ ...downloaded, ...previous }));
       })
-      .catch((error) => console.error('Lỗi tải URL ảnh phòng:', error))
-      .finally(() => { if (!cancelled) setIsLoadingPublicRooms(false); });
+      .catch((error) => console.error('Lỗi tải URL ảnh phòng:', error));
     return () => { cancelled = true; };
-  }, []);
+  }, [isAuthenticated]);
 
   const [contracts, setContracts] = useState<Contract[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_contracts`);
@@ -394,8 +393,13 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const deleteUserFromFirestore = async (userId: string) => {
     try { await deleteDoc(doc(db, 'users', userId)); } catch (err) { console.error('Firestore deleteUser error:', err); }
   };
-  const saveRoomToFirestore = async (room: Room) => {
+  const saveRoomToFirestore = async (room: Room, syncPublic = true) => {
     try { await setDoc(doc(db, 'rooms', room.id), sanitizeForFirestore(room), { merge: true }); } catch (err) { console.error('Firestore saveRoom error:', err); }
+    if (syncPublic && room.landlordId && isSupabaseConfigured()) {
+      const { imageUrls, ...details } = room;
+      const owner = users.find((user) => user.id === room.landlordId);
+      await saveRoomToSupabase(details, room.landlordId, owner?.houseName);
+    }
   };
   const deleteRoomFromFirestore = async (roomId: string) => {
     try { await deleteDoc(doc(db, 'rooms', roomId)); } catch (err) { console.error('Firestore deleteRoom error:', err); }
@@ -429,7 +433,8 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       targetLandlordId = currentUser.role === 'landlord' ? currentUser.id : (currentUser.landlordId || 'main');
     }
     try {
-      await setDoc(doc(db, 'settings', targetLandlordId), sanitizeForFirestore(st), { merge: true });
+      const { houseCoverUrl, ...settingsWithoutCover } = st;
+      await setDoc(doc(db, 'settings', targetLandlordId), sanitizeForFirestore(settingsWithoutCover), { merge: true });
     } catch (err) {
       console.error('Firestore saveSettings error:', err);
     }
@@ -646,13 +651,26 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           data.houseName = defaultHouseName;
           updateDoc(docRef, { houseName: defaultHouseName }).catch(() => {});
         }
-        setSettings(data);
+        setSettings((previous) => ({
+          ...data,
+          houseCoverUrl: previous.landlordId === targetLandlordId ? previous.houseCoverUrl : undefined,
+        }));
         localStorage.setItem(`${STORAGE_KEY}_settings_${targetLandlordId}`, JSON.stringify(data));
       }
     }, (err) => console.error('Firestore settings listener error:', err));
 
     return () => unsub();
   }, [currentUser.id, currentUser.landlordId, currentUser.role, joinRequests]);
+
+  useEffect(() => {
+    if (!isAuthenticated || currentUser.role !== 'landlord' || !isSupabaseConfigured()) return;
+    const id = currentUser.id;
+    let cancelled = false;
+    fetchHouseCover(id).then((coverUrl) => {
+      if (!cancelled) setSettings((previous) => previous.landlordId === id ? { ...previous, houseCoverUrl: coverUrl } : previous);
+    }).catch((error) => console.error('Lỗi tải ảnh bìa dãy trọ:', error));
+    return () => { cancelled = true; };
+  }, [isAuthenticated, currentUser.id, currentUser.role]);
 
   // Auto-heal/sync currentUser if tenant request was accepted by landlord or room assigned
   useEffect(() => {
@@ -1907,12 +1925,12 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       securityStatus: 'secure',
     };
     const save = saveRoomToSupabase({ ...newRoom, imageUrls }, targetLandlordId, settings.houseName);
+    if (isSupabaseConfigured() && !(await save)) return false;
     if (imageUrls !== undefined) {
-      if (!(await save)) return false;
       setRoomPhotos((previous) => ({ ...previous, [roomPhotoKey(targetLandlordId, newRoomId)]: imageUrls }));
     }
     setRooms((prev) => [...prev, newRoom]);
-    saveRoomToFirestore(newRoom);
+    saveRoomToFirestore(newRoom, false);
 
     const newTelem = {
       ...telemetry,
@@ -1943,16 +1961,18 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     const { imageUrls, ...details } = updates;
     const updated = { ...rm, ...details };
     const save = saveRoomToSupabase({ ...updated, imageUrls }, ownerId, settings.houseName);
+    if (isSupabaseConfigured() && !(await save)) return false;
     if (imageUrls !== undefined) {
-      if (!(await save)) return false;
       setRoomPhotos((previous) => ({ ...previous, [roomPhotoKey(ownerId, roomId)]: imageUrls }));
     }
-    saveRoomToFirestore(updated);
+    saveRoomToFirestore(updated, false);
     setRooms((prev) => prev.map((r) => (r.id === roomId ? { ...r, ...details } : r)));
     return true;
   };
 
   const deleteRoom = (roomId: string) => {
+    const room = rooms.find((candidate) => candidate.id === roomId);
+    if (room?.landlordId) deletePublicRoomFromSupabase(roomId, room.landlordId);
     deleteRoomFromFirestore(roomId);
     setRooms((prev) => prev.filter((r) => r.id !== roomId));
     setUsers((prev) =>
@@ -1972,14 +1992,17 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   // 5. Pricing Update & Automatic Broadcast
-  const updatePricing = (updates: Partial<LandlordSettings>, sendBroadcastNotice = true) => {
+  const updatePricing = async (updates: Partial<LandlordSettings>, sendBroadcastNotice = true) => {
     const targetLandlordId = currentUser.role === 'landlord' ? currentUser.id : (settings.landlordId || 'main');
     const oldSettings = { ...settings };
     const newSettings = { ...settings, ...updates, landlordId: targetLandlordId };
+    if (currentUser.role === 'landlord' && isSupabaseConfigured()) {
+      const clusterSaved = await saveClusterToSupabase(targetLandlordId, newSettings.houseName, newSettings.houseAddress, updates.houseCoverUrl);
+      if (!clusterSaved || !(await savePublicUtilityRates(targetLandlordId, newSettings.electricityRate, newSettings.waterRate))) return false;
+    }
     setSettings(newSettings);
     localStorage.setItem(`${STORAGE_KEY}_settings_${targetLandlordId}`, JSON.stringify(newSettings));
     saveSettingsToFirestore(newSettings);
-    saveClusterToSupabase(targetLandlordId, newSettings.houseName, newSettings.houseAddress);
 
     if (sendBroadcastNotice) {
       const priceChanges: string[] = [];
@@ -2005,6 +2028,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
       broadcastNotice('Thông báo: Cập nhật biểu giá & dịch vụ dãy trọ', desc, 'high');
     }
+    return true;
   };
 
   const broadcastNotice = (title: string, message: string, priority: 'normal' | 'high' | 'urgent' = 'normal') => {
@@ -2580,7 +2604,9 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const toggleUserLock = (userId: string) => {
     const targetUser = users.find((u) => u.id === userId);
     if (targetUser) {
-      saveUserToFirestore({ ...targetUser, status: targetUser.status === 'locked' ? 'active' : 'locked' });
+      const status = targetUser.status === 'locked' ? 'active' : 'locked';
+      saveUserToFirestore({ ...targetUser, status });
+      if (targetUser.role === 'landlord') updatePublicLandlordStatus(userId, status);
     }
     setUsers((prev) =>
       prev.map((u) =>
@@ -2610,6 +2636,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
     // 3. Complete cleanup if user is a Landlord
     if (!targetUser || targetUser.role === 'landlord') {
+      updatePublicLandlordStatus(userId, 'locked');
       // Clean up landlord settings & features
       deleteDoc(doc(db, 'settings', userId)).catch(() => {});
       deleteDoc(doc(db, 'features', userId)).catch(() => {});
@@ -3096,25 +3123,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return users;
   }, [users, currentUser]);
 
-  const publicRoomListings = React.useMemo<PublicRoomListing[]>(() => {
-    if (isAuthenticated) return [];
-    const landlords = new Map<string, User>(users
-      .filter((user) => user.role === 'landlord' && user.status === 'active')
-      .map((user) => [user.id, user] as const));
-    return rooms.flatMap((room) => {
-      const landlord = landlords.get(room.landlordId);
-      if (room.status !== 'available' || !landlord) return [];
-      return [{
-        id: room.id,
-        roomNumber: room.roomNumber,
-        areaM2: room.areaM2,
-        basePrice: room.basePrice,
-        houseName: landlord.houseName?.trim(),
-        imageUrls: roomPhotos[roomPhotoKey(room.landlordId, room.id)],
-      }];
-    });
-  }, [isAuthenticated, rooms, users, roomPhotos]);
-
   const filteredRooms = React.useMemo(() => {
     if (currentUser.role === 'landlord') {
       return rooms.filter((r) => r.landlordId === currentUser.id).map((room) => ({
@@ -3237,8 +3245,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         currentHouseName,
         settings,
         rooms: filteredRooms,
-        publicRoomListings,
-        isLoadingPublicRooms,
         contracts: filteredContracts,
         invoices: filteredInvoices,
         issues: filteredIssues,

@@ -14,5 +14,9 @@ services:
         sync: false
       - key: VITE_SUPABASE_ANON_KEY
         sync: false
+      - key: VITE_CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: VITE_CLOUDINARY_ROOM_UPLOAD_PRESET
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
