@@ -110,14 +110,18 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
     setIsSubmitting(true);
     setRegError(null);
     try {
-      const result = await accountRequest<{ status: string }>('register', {
+      const result = await accountRequest<{ status: string; profile?: User }>('register', {
         email: regEmail, password: regPassword, name: regName, phone: regPhone,
         role: regRole, houseName: regHouseName, houseAddress: regHouseAddress,
       });
+      setRegPassword('');
+      if (result.profile) {
+        await acceptVerifiedAccount(result.profile);
+        return;
+      }
       setActiveMode('login');
       setLoginIdentifier(regEmail.trim());
       setLoginPassword('');
-      setRegPassword('');
       setLoginError(null);
       setLoginSuccess(result.status === 'pending_approval'
         ? 'Đã gửi hồ sơ. Bạn có thể đăng nhập sau khi quản trị viên duyệt.'

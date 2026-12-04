@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { compare as bcryptCompare } from 'bcryptjs';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
@@ -56,9 +57,11 @@ function adminPool() {
   try {
     const url = new URL(connectionString);
     if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') throw new Error();
+    const supabaseHost = url.hostname.endsWith('.pooler.supabase.com') || /^db\.[a-z0-9]+\.supabase\.co$/.test(url.hostname);
+    const caFile = process.env.ADMIN_DATABASE_CA_FILE || (supabaseHost ? resolve('backend/supabase-root-2021.crt') : undefined);
     const ssl = process.env.NODE_ENV === 'production' ? {
       rejectUnauthorized: true,
-      ca: process.env.ADMIN_DATABASE_CA_FILE ? readFileSync(process.env.ADMIN_DATABASE_CA_FILE, 'utf8') : undefined,
+      ca: caFile ? readFileSync(caFile, 'utf8') : undefined,
     } : undefined;
     if (ssl) {
       for (const parameter of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'uselibpqcompat']) url.searchParams.delete(parameter);
@@ -192,7 +195,7 @@ export function accountRouter() {
     return { data: profile, afterCommit: await createSession(db, id, res) };
   }));
 
-  router.post('/register', route(async (req, _res, db) => {
+  router.post('/register', route(async (req, res, db) => {
     const { role, password } = req.body ?? {};
     const email = emailIdentifier(req.body?.email);
     const text = (key: string) => typeof req.body?.[key] === 'string' ? req.body[key].trim() : '';
@@ -220,11 +223,13 @@ export function accountRouter() {
       await db.query(`INSERT INTO rental_private.alerts(recipient,kind,text_body)
         SELECT p.id, 'application', 'Có hồ sơ chủ trọ mới: ' || $1 FROM public.profiles p
         JOIN rental_private.web_credentials c ON c.profile_id = p.id WHERE p.role = 'admin' AND p.status = 'active'`, [name]);
-    } else {
-      await db.query(`INSERT INTO public.nguoi_thue(ma_nt,ho_ten,sdt,email,trang_thai)
-        VALUES ($1,$2,$3,$4,'active')`, [id,name,phone,email]);
+      return { data: { status } };
     }
-    return { data: { status } };
+    await db.query(`INSERT INTO public.nguoi_thue(ma_nt,ho_ten,sdt,email,trang_thai)
+      VALUES ($1,$2,$3,$4,'active')`, [id,name,phone,email]);
+    const { rows: [profile] } = await db.query(`${profileSql} WHERE c.profile_id = $1`, [id]);
+    await db.query('DELETE FROM rental_private.web_sessions WHERE token_hash = $1', [sessionHash(req)]);
+    return { data: { status, profile }, afterCommit: await createSession(db, id, res) };
   }));
 
   router.get('/session', route(async (req, _res, db) => {
