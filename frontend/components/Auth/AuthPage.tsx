@@ -6,6 +6,7 @@ import { accountRequest, loginAccount } from '../../lib/accountSession';
 import type { User } from '../../types';
 import type { ViewingRoom } from './PublicClusterFeed';
 import './AuthPage.css';
+import './AuthRegistration.css';
 import { UserRole } from '../../types';
 import { 
   LogIn, 
@@ -15,6 +16,7 @@ import {
   EyeOff, 
   CheckCircle2, 
   AlertCircle, 
+  Building2,
   CreditCard, 
   Database,
   ArrowLeft,
@@ -68,9 +70,15 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
+  const [regConfirmPassword, setRegConfirmPassword] = useState('');
+  const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
+  const [confirmPasswordTouched, setConfirmPasswordTouched] = useState(false);
+  const confirmPasswordInput = useRef<HTMLInputElement>(null);
+  const passwordMismatch = confirmPasswordTouched && regConfirmPassword !== '' && regPassword !== regConfirmPassword;
   const [regHouseName, setRegHouseName] = useState('');
   const [regHouseAddress, setRegHouseAddress] = useState('');
   const [regError, setRegError] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState('');
 
   // Modal xem mã SQL
   const [showSqlModal, setShowSqlModal] = useState(false);
@@ -107,14 +115,23 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
 
   async function handleRegisterSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setIsSubmitting(true);
     setRegError(null);
+    if (regPassword !== regConfirmPassword) {
+      setConfirmPasswordTouched(true);
+      confirmPasswordInput.current?.focus();
+      return;
+    }
+    setIsSubmitting(true);
     try {
       const result = await accountRequest<{ status: string; profile?: User }>('register', {
         email: regEmail, password: regPassword, name: regName, phone: regPhone,
         role: regRole, houseName: regHouseName, houseAddress: regHouseAddress,
       });
       setRegPassword('');
+      setRegConfirmPassword('');
+      setConfirmPasswordTouched(false);
+      setShowRegPassword(false);
+      setShowRegConfirmPassword(false);
       if (result.profile) {
         await acceptVerifiedAccount(result.profile);
         return;
@@ -128,6 +145,36 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
         : 'Đã tạo tài khoản. Bạn có thể đăng nhập ngay.');
     } catch (error) {
       setRegError(error instanceof Error ? error.message : 'Không thể đăng ký.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handlePasswordRecovery(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const { email, idCard, newPassword, confirmPassword } = Object.fromEntries(new FormData(form));
+    setRecoveryError('');
+    if (newPassword !== confirmPassword) {
+      setRecoveryError('Hai mật khẩu chưa khớp.');
+      form.querySelector<HTMLInputElement>('[name="confirmPassword"]')?.focus();
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const changed = await accountRequest<boolean>('password-recovery', { email, idCard, newPassword, confirmPassword });
+      if (!changed) {
+        setRecoveryError('Không xác minh được tài khoản. Kiểm tra email và số CCCD đã lưu.');
+        return;
+      }
+      form.reset();
+      setLoginIdentifier(String(email).trim());
+      setLoginPassword('');
+      setLoginError(null);
+      setLoginSuccess('Đã đặt lại mật khẩu. Bạn có thể đăng nhập bằng mật khẩu mới.');
+      setActiveMode('login');
+    } catch (error) {
+      setRecoveryError(error instanceof Error ? error.message : 'Chưa đặt lại được mật khẩu.');
     } finally {
       setIsSubmitting(false);
     }
@@ -264,7 +311,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     <label htmlFor="login-password" className="block text-sm font-bold text-slate-700">
                       Mật khẩu
                     </label>
-                    <button type="button" onClick={() => setActiveMode('forgot-password')}
+                    <button type="button" onClick={() => { setRecoveryError(''); setActiveMode('forgot-password'); }}
                       className="text-xs font-semibold text-teal-700 hover:underline">Quên mật khẩu?</button>                  </div>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -346,7 +393,9 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
 
                 {regRole === 'landlord' && (
                   <fieldset>
-                    <legend>Thông tin dãy trọ</legend>
+                    <legend className="signup-property-legend">
+                      <span><Building2 size={17} aria-hidden="true" /> Thông tin dãy trọ</span>
+                    </legend>
                     <div className="signup-fields">
                       <label>Tên dãy trọ
                         <input value={regHouseName} onChange={(e) => setRegHouseName(e.target.value)} placeholder="Nhập tên dãy trọ" required />
@@ -358,16 +407,32 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                   </fieldset>
                 )}
 
-                <div className="signup-password">
-                  <label htmlFor="signup-password">Mật khẩu</label>
-                  <div className="relative">
-                    <input id="signup-password" type={showRegPassword ? 'text' : 'password'} autoComplete="new-password"
-                      value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="Tối thiểu 8 ký tự" minLength={8} required />
-                    <button type="button" aria-label={showRegPassword ? 'Ẩn mật khẩu đăng ký' : 'Hiện mật khẩu đăng ký'}
-                      aria-controls="signup-password" onClick={() => setShowRegPassword((show) => !show)}>
-                      {showRegPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
-                    </button>
+                <div className="signup-fields signup-passwords">
+                  <div className="signup-password">
+                    <label htmlFor="signup-password">Mật khẩu</label>
+                    <div className="relative">
+                      <input id="signup-password" type={showRegPassword ? 'text' : 'password'} autoComplete="new-password"
+                        value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="Ít nhất 8 ký tự" minLength={8} required />
+                      <button type="button" aria-label={showRegPassword ? 'Ẩn mật khẩu đăng ký' : 'Hiện mật khẩu đăng ký'}
+                        aria-controls="signup-password" onClick={() => setShowRegPassword((show) => !show)}>
+                        {showRegPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                      </button>
+                    </div>
                   </div>
+                  <div className="signup-password">
+                    <label htmlFor="signup-confirm-password">Xác nhận mật khẩu</label>
+                    <div className="relative">
+                      <input id="signup-confirm-password" ref={confirmPasswordInput} type={showRegConfirmPassword ? 'text' : 'password'}
+                        autoComplete="new-password" value={regConfirmPassword} placeholder="Nhập lại mật khẩu" required
+                        onChange={(e) => setRegConfirmPassword(e.target.value)} onBlur={() => setConfirmPasswordTouched(true)}
+                        aria-invalid={passwordMismatch} aria-describedby={passwordMismatch ? 'signup-password-error' : undefined} />
+                      <button type="button" aria-label={showRegConfirmPassword ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
+                        aria-controls="signup-confirm-password" onClick={() => setShowRegConfirmPassword((show) => !show)}>
+                        {showRegConfirmPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                      </button>
+                    </div>
+                  </div>
+                  {passwordMismatch && <p id="signup-password-error" role="alert" className="col-span-full text-sm text-rose-800">Hai mật khẩu chưa khớp.</p>}
                 </div>
 
                 <button type="submit" disabled={isSubmitting} className="account-submit">
@@ -378,12 +443,32 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
             )}
 
             {activeMode === 'forgot-password' && (
-              <div className="account-form-heading">
-                <h2>Quên mật khẩu</h2>
-                <p>Liên hệ quản trị viên để xác minh tài khoản và đặt lại mật khẩu.</p>
-                <button type="button" className="mt-4 font-semibold text-teal-700 hover:underline"
+              <form className="signup-form" aria-labelledby="recovery-heading" onSubmit={handlePasswordRecovery}>
+                <div className="account-form-heading">
+                  <h2 id="recovery-heading">Quên mật khẩu</h2>
+                  <p>Nhập email và số CCCD đã lưu trong tài khoản.</p>
+                </div>
+                <div className="signup-fields">
+                  <label className="col-span-full">Email
+                    <input type="email" name="email" defaultValue={loginIdentifier} autoComplete="email" required />
+                  </label>
+                  <label className="col-span-full">Số CCCD
+                    <input name="idCard" inputMode="numeric" pattern="[0-9]{10,13}" maxLength={13} autoComplete="off" required />
+                  </label>
+                  <label>Mật khẩu mới
+                    <input name="newPassword" type="password" autoComplete="new-password" minLength={12} maxLength={200} placeholder="Ít nhất 12 ký tự" required />
+                  </label>
+                  <label>Xác nhận mật khẩu
+                    <input name="confirmPassword" type="password" autoComplete="new-password" minLength={12} maxLength={200} placeholder="Nhập lại mật khẩu" required />
+                  </label>
+                </div>
+                {recoveryError && <p role="alert" className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-800">{recoveryError}</p>}
+                <button type="submit" className="account-submit" disabled={isSubmitting}>
+                  {isSubmitting ? 'Đang cập nhật…' : 'Đặt lại mật khẩu'}
+                </button>
+                <button type="button" className="min-h-11 text-sm font-semibold text-teal-700 hover:underline" disabled={isSubmitting}
                   onClick={() => setActiveMode('login')}>Quay lại đăng nhập</button>
-              </div>
+              </form>
             )}
           </div>
         </section>

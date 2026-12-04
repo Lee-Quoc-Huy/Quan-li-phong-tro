@@ -185,7 +185,6 @@ export async function saveProfileToSupabase(user: User): Promise<boolean> {
       phone: user.phone,
       avatar: user.avatar,
       age: user.age ?? 25,
-      id_card: user.idCard || '',
       hometown: user.hometown || '',
       host_code: user.hostCode || null,
       landlord_id: user.landlordId || null,

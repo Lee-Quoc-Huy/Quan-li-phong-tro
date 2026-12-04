@@ -1,0 +1,23 @@
+.signup-form .signup-property-legend {
+  margin: 4px 0 7px;
+  color: #07533c;
+  font-size: 1.0625rem;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.signup-property-legend > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.signup-form #signup-confirm-password[aria-invalid="true"] {
+  border-color: #be123c;
+}
+
+@media (max-width: 360px) {
+  .signup-form .signup-fields.signup-passwords {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

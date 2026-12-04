@@ -90,7 +90,7 @@ async function addCredentials(db: PoolClient, profileId: string, email: string, 
 
 async function credentialsForLogin(db: PoolClient, email: string, password: string): Promise<string | null> {
   const { rows: [existing] } = await db.query(
-    'SELECT profile_id, salt, password_hash FROM rental_private.web_credentials WHERE email = $1', [email]);
+    'SELECT profile_id, salt, password_hash FROM rental_private.web_credentials WHERE email = $1 FOR UPDATE', [email]);
   if (existing) return await matches(password, existing.salt, existing.password_hash) ? existing.profile_id : null;
 
   // A matching email alone is not proof of ownership of an old app profile.
@@ -407,6 +407,7 @@ export function accountRouter() {
     const email = emailIdentifier(req.body?.email);
     const password = req.body?.password;
     if (!validPassword(password)) throw new AdminError(400, 'Nhập mật khẩu hợp lệ.');
+    await db.query('SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 725931004))', [email]);
     const key = digest(email);
     await db.query("DELETE FROM rental_private.login_attempts WHERE window_start < now() - interval '10 minutes' AND email_hash IN (SELECT email_hash FROM rental_private.login_attempts WHERE window_start < now() - interval '10 minutes' LIMIT 40)");
     const { rowCount } = await db.query(`
@@ -473,6 +474,49 @@ export function accountRouter() {
     const hash = sessionHash(req);
     if (hash) await db.query('DELETE FROM rental_private.web_sessions WHERE token_hash = $1', [hash]);
     return { data: null, afterCommit: () => res.clearCookie(cookieName, cookieOptions()) };
+  }));
+
+  router.post('/password-recovery', route(async (req, res, db) => {
+    const email = emailIdentifier(req.body?.email);
+    const { idCard, newPassword, confirmPassword } = req.body ?? {};
+    if (typeof idCard !== 'string' || !/^\d{10,13}$/.test(idCard.trim())) throw new AdminError(400, 'Nhập đúng định dạng số CCCD.');
+    if (!validPassword(newPassword) || newPassword.length < 12) throw new AdminError(400, 'Mật khẩu mới cần ít nhất 12 ký tự.');
+    if (newPassword !== confirmPassword) throw new AdminError(400, 'Hai mật khẩu chưa khớp.');
+    const { rows: [protection] } = await db.query(`SELECT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='public.profiles'::regclass
+        AND tgname='protect_recovery_id_card' AND tgenabled IN ('O','A')
+    ) AS ready`);
+    if (!protection.ready) throw new AdminError(503, 'Tính năng đặt lại mật khẩu chưa được kích hoạt.');
+
+    await db.query('SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 725931004))', [email]);
+    const key = digest(`password-recovery:${email}`);
+    await db.query("DELETE FROM rental_private.login_attempts WHERE email_hash IN (SELECT email_hash FROM rental_private.login_attempts WHERE window_start < now() - interval '20 minutes' LIMIT 40)");
+    const attempt = await db.query(`INSERT INTO rental_private.login_attempts AS previous(email_hash, attempts, window_start)
+      VALUES ($1, 1, now()) ON CONFLICT (email_hash) DO UPDATE SET
+        attempts = CASE WHEN previous.window_start <= now() - interval '15 minutes' THEN 1 ELSE previous.attempts + 1 END,
+        window_start = CASE WHEN previous.window_start <= now() - interval '15 minutes' THEN now() ELSE previous.window_start END
+      WHERE previous.attempts < 5 OR previous.window_start <= now() - interval '15 minutes'`, [key]);
+    if (!attempt.rowCount) throw new AdminError(429, 'Đã thử quá nhiều lần. Hãy thử lại sau 15 phút.');
+
+    const { rows: profiles } = await db.query(`SELECT p.id FROM public.profiles p
+      LEFT JOIN rental_private.web_credentials c ON c.profile_id=p.id
+      WHERE coalesce(c.email,lower(btrim(p.email)))=$1 AND p.status='active'
+        AND btrim(p.id_card)=$2
+        AND (c.profile_id IS NOT NULL OR (NOT EXISTS (
+          SELECT 1 FROM rental_private.web_credentials other WHERE other.email=$1
+        ) AND NOT EXISTS (
+          SELECT 1 FROM auth.users u WHERE lower(u.email)=$1 AND u.id::text<>p.id
+            AND NOT EXISTS (SELECT 1 FROM rental_private.accounts a WHERE a.auth_id=u.id AND a.profile_id=p.id)
+        )))
+      LIMIT 2 FOR UPDATE OF p`, [email, idCard.trim()]);
+    if (profiles.length !== 1) return { data: false };
+    const profileId = profiles[0].id;
+    const salt = randomBytes(16).toString('hex');
+    const hash = (await hashPassword(newPassword, salt, 64) as Buffer).toString('hex');
+    await db.query(`INSERT INTO rental_private.web_credentials(profile_id,email,salt,password_hash) VALUES($1,$2,$3,$4)
+      ON CONFLICT(profile_id) DO UPDATE SET salt=excluded.salt,password_hash=excluded.password_hash`, [profileId, email, salt, hash]);
+    await db.query('DELETE FROM rental_private.web_sessions WHERE profile_id = $1', [profileId]);
+    return { data: true, afterCommit: () => res.clearCookie(cookieName, cookieOptions()) };
   }));
 
   router.post('/password', route(async (req, res, db) => {
