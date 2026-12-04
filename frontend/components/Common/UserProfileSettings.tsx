@@ -65,8 +65,8 @@ export const UserProfileSettings: React.FC = () => {
       return;
     }
 
-    if (!newPassword.trim() || newPassword.trim().length < 6) {
-      setPwError('Mật khẩu mới phải có ít nhất 6 ký tự để bảo vệ tài khoản!');
+    if (!newPassword.trim() || newPassword.trim().length < 12) {
+      setPwError('Mật khẩu mới phải có ít nhất 12 ký tự.');
       return;
     }
 
@@ -195,8 +195,8 @@ export const UserProfileSettings: React.FC = () => {
     setProfileError(null);
     setSuccessMsg(null);
 
-    if (!name.trim() || !phone.trim() || !email.trim() || !idCard.trim()) {
-      setProfileError('Vui lòng điền đầy đủ Họ tên, Số điện thoại, Email và Số CCCD!');
+    if (!name.trim() || !phone.trim() || !email.trim()) {
+      setProfileError('Vui lòng điền đầy đủ họ tên, số điện thoại và email.');
       return;
     }
 
@@ -205,7 +205,7 @@ export const UserProfileSettings: React.FC = () => {
       return;
     }
 
-    if (!/^\d{10,13}$/.test(idCard.trim())) {
+    if (idCard.trim() && !/^\d{10,13}$/.test(idCard.trim())) {
       setProfileError('Số CCCD bắt buộc phải từ 10 đến 13 chữ số!');
       return;
     }
@@ -385,7 +385,7 @@ export const UserProfileSettings: React.FC = () => {
               </label>
               <input
                 type="email"
-                readOnly={currentUser.role === 'admin'}
+                readOnly
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -539,7 +539,7 @@ export const UserProfileSettings: React.FC = () => {
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Tối thiểu 6 ký tự"
+                  placeholder="Tối thiểu 12 ký tự"
                   className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-teal-500 focus:bg-white transition-colors"
                 />
                 <button

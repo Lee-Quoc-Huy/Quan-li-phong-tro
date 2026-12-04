@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useRental } from '../../context/RentalContext';
 import { AppLogo } from '../Common/AppLogo';
 import { PublicClusterFeed } from './PublicClusterFeed';
-import { supabase } from '../../lib/supabase';
-import { getVerifiedRentalAccount } from '../../lib/rentalViewings';
+import { accountRequest, loginAccount } from '../../lib/accountSession';
+import type { User } from '../../types';
 import type { ViewingRoom } from './PublicClusterFeed';
 import './AuthPage.css';
 import { UserRole } from '../../types';
@@ -15,8 +15,6 @@ import {
   EyeOff, 
   CheckCircle2, 
   AlertCircle, 
-  KeyRound, 
-  Mail, 
   CreditCard, 
   Database,
   ArrowLeft,
@@ -27,7 +25,7 @@ import {
 
 export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void }> = ({ onViewingRequest }) => {
   const {
-    login, registerUser, users, isSupabaseConnected, resetPasswordByEmailAndCccd, acceptVerifiedAccount,
+    acceptVerifiedAccount,
   } = useRental();
 
   const [activeMode, setActiveMode] = useState<'login' | 'register' | 'forgot-password'>('login');
@@ -68,195 +66,68 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
   const [regName, setRegName] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
-  const [regIdCard, setRegIdCard] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [regHouseName, setRegHouseName] = useState('');
   const [regHouseAddress, setRegHouseAddress] = useState('');
   const [regError, setRegError] = useState<string | null>(null);
 
-  // Forgot password form state (Đổi mật khẩu qua Email & CCCD trên Supabase)
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotCccd, setForgotCccd] = useState('');
-  const [forgotNewPassword, setForgotNewPassword] = useState('');
-  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('');
-  const [showForgotPw, setShowForgotPw] = useState(false);
-  const [forgotError, setForgotError] = useState<string | null>(null);
-  const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
-  const [isResetting, setIsResetting] = useState(false);
-
   // Modal xem mã SQL
   const [showSqlModal, setShowSqlModal] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
 
-  const finishVerifiedLogin = async () => {
-    const account = await getVerifiedRentalAccount();
-    if ('id' in account && account.status === 'active') {
-      await acceptVerifiedAccount(account);
-      return;
-    }
-    setShowAuth(true);
-    setLoginSuccess(account.status === 'pending' ? 'Hồ sơ chủ trọ đang chờ quản trị viên duyệt.' : null);
-    setLoginError(account.status === 'rejected' ? 'Hồ sơ chủ trọ đã bị từ chối.'
-      : account.status === 'locked' ? 'Tài khoản hiện không hoạt động.' : null);
-  };
-
   useEffect(() => {
-    void supabase?.auth.getSession().then(async ({ data }) => {
-      if (data.session) await finishVerifiedLogin();
-    }).catch((error) => { setShowAuth(true); setLoginError(error.message); });
+    let active = true;
+    void accountRequest<User | null>('session').then((profile) => {
+      if (active && profile) void acceptVerifiedAccount(profile);
+    }).catch((error: Error) => { if (active) setLoginError(error.message); });
+    return () => { active = false; };
   }, []);
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
+  async function handleLoginSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setIsSubmitting(true);
     setLoginError(null);
     setLoginSuccess(null);
-
-    if (!loginIdentifier.trim()) {
-      setLoginError('Vui lòng nhập Số điện thoại hoặc Email!');
-      return;
-    }
-
-    setIsSubmitting(true);
     try {
-      if (supabase && loginIdentifier.includes('@')) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: loginIdentifier.trim().toLowerCase(), password: loginPassword,
-        });
-        if (data.session) {
-          await finishVerifiedLogin();
-          return;
-        }
-        if (error && error.code !== 'invalid_credentials') throw error;
-      }
-      const res = await login(loginIdentifier, loginPassword);
-      setIsSubmitting(false);
-
-      if (!res.success) {
-        setLoginError(res.message);
+      const account = await loginAccount(loginIdentifier, loginPassword);
+      if ('id' in account) {
+        await acceptVerifiedAccount(account);
+      } else if (account.status === 'pending_approval') {
+        setLoginSuccess('Hồ sơ chủ trọ đang chờ quản trị viên duyệt.');
       } else {
-        setLoginSuccess(res.message);
+        setLoginError(account.status === 'rejected' ? 'Hồ sơ chủ trọ đã bị từ chối.' : 'Tài khoản hiện không hoạt động.');
       }
-    } catch (err: any) {
-      setLoginError(err.message || 'Lỗi kết nối cơ sở dữ liệu khi xác thực tài khoản!');
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Không thể đăng nhập.');
     } finally {
       setIsSubmitting(false);
     }
-  };
+  }
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
+  async function handleRegisterSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setIsSubmitting(true);
     setRegError(null);
-
-    if (!regName.trim() || !regPhone.trim() || !regEmail.trim() || (!supabase && !regIdCard.trim())) {
-      setRegError('Vui lòng điền đầy đủ thông tin bắt buộc.');
-      return;
-    }
-
-    if (!/^\d{10}$/.test(regPhone.trim())) {
-      setRegError('Số điện thoại bắt buộc phải có đúng 10 chữ số!');
-      return;
-    }
-
-    if (!supabase && !/^\d{10,13}$/.test(regIdCard.trim())) {
-      setRegError('Số CCCD bắt buộc phải từ 10 đến 13 chữ số!');
-      return;
-    }
-
-    if (!regPassword.trim() || regPassword.trim().length < 6) {
-      setRegError('Mật khẩu bảo mật phải có ít nhất 6 ký tự để bảo vệ tài khoản!');
-      return;
-    }
-
-    if (regRole === 'landlord' && !regHouseName.trim()) {
-      setRegError('Vui lòng nhập Tên dãy trọ / tòa nhà của bạn!');
-      return;
-    }
-
-    setIsSubmitting(true);
     try {
-      if (supabase) {
-        const { data, error } = await supabase.auth.signUp({
-          email: regEmail.trim().toLowerCase(), password: regPassword.trim(),
-          options: { emailRedirectTo: window.location.origin, data: {
-            intent: regRole, name: regName.trim(), phone: regPhone.trim(),
-            houseName: regHouseName.trim(), houseAddress: regHouseAddress.trim(),
-          } },
-        });
-        if (error) throw error;
-        setActiveMode('login');
-        setLoginIdentifier(regEmail.trim());
-        if (data.session) await finishVerifiedLogin();
-        else setLoginSuccess('Mở email xác minh để hoàn tất đăng ký.');
-        return;
-      }
-      if (regRole === 'landlord') throw new Error('Cần kết nối Supabase để gửi hồ sơ chủ trọ.');
-      const res = await registerUser({
-        name: regName,
-        phone: regPhone,
-        password: regPassword.trim(),
-        email: regEmail,
-        idCard: regIdCard,
-        role: regRole,
-        houseName: regHouseName,
-        houseAddress: regHouseAddress,
+      const result = await accountRequest<{ status: string }>('register', {
+        email: regEmail, password: regPassword, name: regName, phone: regPhone,
+        role: regRole, houseName: regHouseName, houseAddress: regHouseAddress,
       });
-      setIsSubmitting(false);
-
-      if (!res.success) {
-        setRegError(res.message);
-      }
-    } catch (err: any) {
-      setRegError(err.message || 'Lỗi đăng ký tài khoản!');
+      setActiveMode('login');
+      setLoginIdentifier(regEmail.trim());
+      setLoginPassword('');
+      setRegPassword('');
+      setLoginError(null);
+      setLoginSuccess(result.status === 'pending_approval'
+        ? 'Đã gửi hồ sơ. Bạn có thể đăng nhập sau khi quản trị viên duyệt.'
+        : 'Đã tạo tài khoản. Bạn có thể đăng nhập ngay.');
+    } catch (error) {
+      setRegError(error instanceof Error ? error.message : 'Không thể đăng ký.');
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setForgotError(null);
-    setForgotSuccess(null);
-
-    if (!forgotEmail.trim() || !forgotCccd.trim()) {
-      setForgotError('Vui lòng nhập đầy đủ Email và Số CCCD đã đăng ký!');
-      return;
-    }
-
-    if (!forgotNewPassword.trim() || forgotNewPassword.trim().length < 6) {
-      setForgotError('Mật khẩu mới phải có ít nhất 6 ký tự để bảo vệ tài khoản!');
-      return;
-    }
-
-    if (forgotNewPassword !== forgotConfirmPassword) {
-      setForgotError('Xác nhận mật khẩu mới không trùng khớp! Vui lòng kiểm tra lại.');
-      return;
-    }
-
-    setIsResetting(true);
-    try {
-      const res = await resetPasswordByEmailAndCccd(forgotEmail, forgotCccd, forgotNewPassword);
-      setIsResetting(false);
-
-      if (!res.success) {
-        setForgotError(res.message);
-      } else {
-        setForgotSuccess(res.message);
-        setLoginIdentifier(forgotEmail.trim());
-        setLoginSuccess('Đã đổi mật khẩu thành công trên CSDL Supabase! Vui lòng đăng nhập với mật khẩu mới.');
-        setTimeout(() => {
-          setActiveMode('login');
-          setForgotSuccess(null);
-          setForgotNewPassword('');
-          setForgotConfirmPassword('');
-        }, 2200);
-      }
-    } catch (err: any) {
-      setIsResetting(false);
-      setForgotError(err.message || 'Lỗi khi kết nối CSDL Supabase để đổi mật khẩu!');
-    }
-  };
-
+  }
   const copySqlCode = () => {
     const sqlText = `-- Chạy mã này trong Supabase SQL Editor:
 -- Xem chi tiết toàn bộ 16 bảng tại file /sql/supabase_schema.sql trong dự án`;
@@ -348,21 +219,9 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div className="account-form-heading">
                   <h2>Chào mừng trở lại</h2>
-                  <p>Đăng nhập để tiếp tục vào tài khoản của bạn.</p>
+                  <p>Đăng nhập bằng email bạn đã dùng để tạo tài khoản.</p>
                 </div>
                 
-                {users.length === 0 && !isSupabaseConnected && (
-                  <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-900 space-y-1">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                      Chưa có tài khoản trên hệ thống
-                    </div>
-                    <p className="text-[11px] text-amber-800">
-                      Hệ thống đang ở trạng thái mới. Vui lòng bấm sang tab <strong>"Đăng Ký"</strong> bên trên để tạo tài khoản Chủ nhà hoặc Khách thuê đầu tiên.
-                    </p>
-                  </div>
-                )}
-
                 {loginError && (
                   <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -379,18 +238,18 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
 
                 <div className="space-y-1.5">
                   <label htmlFor="login-identifier" className="block text-sm font-bold text-slate-700">
-                    Số điện thoại hoặc email
+                    Email
                   </label>
                   <div className="relative">
                     <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                     <input
-                      type="text"
+                      type="email"
                       required
                       id="login-identifier"
                       autoComplete="username"
                       value={loginIdentifier}
                       onChange={(e) => setLoginIdentifier(e.target.value)}
-                      placeholder="0918 293 847 hoặc email@domain.com"
+                      placeholder="ten@example.com"
                       className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 font-medium"
                     />
                   </div>
@@ -401,21 +260,8 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     <label htmlFor="login-password" className="block text-sm font-bold text-slate-700">
                       Mật khẩu
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveMode('forgot-password');
-                        setForgotError(null);
-                        setForgotSuccess(null);
-                        if (loginIdentifier.includes('@')) {
-                          setForgotEmail(loginIdentifier);
-                        }
-                      }}
-                      className="text-xs text-teal-600 hover:text-teal-700 font-semibold hover:underline"
-                    >
-                      Quên mật khẩu?
-                    </button>
-                  </div>
+                    <button type="button" onClick={() => setActiveMode('forgot-password')}
+                      className="text-xs font-semibold text-teal-700 hover:underline">Quên mật khẩu?</button>                  </div>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                     <input
@@ -449,8 +295,8 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                   </button>
                 </div>
 
-                <div className="pt-2 text-center text-xs text-slate-500">
-                  <span>
+                <div className="space-y-2 pt-2 text-center text-xs text-slate-500">
+                  <div>
                     Chưa có tài khoản?{' '}
                     <button
                       type="button"
@@ -459,7 +305,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     >
                       Đăng ký ngay
                     </button>
-                  </span>
+                  </div>
                 </div>
               </form>
             )}
@@ -489,14 +335,9 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                   <label>Số điện thoại
                     <input type="tel" value={regPhone} onChange={(e) => setRegPhone(e.target.value)} autoComplete="tel" placeholder="Số điện thoại" required />
                   </label>
-                  <label className={supabase ? 'col-span-full' : undefined}>Email
+                  <label className="col-span-full">Email
                     <input type="email" value={regEmail} onChange={(e) => setRegEmail(e.target.value)} autoComplete="email" placeholder="ten@example.com" required />
                   </label>
-                  {!supabase && (
-                    <label>CCCD / CMND
-                      <input inputMode="numeric" value={regIdCard} onChange={(e) => setRegIdCard(e.target.value)} placeholder="10–13 chữ số" required />
-                    </label>
-                  )}
                 </div>
 
                 {regRole === 'landlord' && (
@@ -504,7 +345,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     <legend>Thông tin dãy trọ</legend>
                     <div className="signup-fields">
                       <label>Tên dãy trọ
-                        <input value={regHouseName} onChange={(e) => setRegHouseName(e.target.value)} placeholder="Dãy trọ An Nhiên" required />
+                        <input value={regHouseName} onChange={(e) => setRegHouseName(e.target.value)} placeholder="Nhập tên dãy trọ" required />
                       </label>
                       <label>Địa chỉ
                         <input value={regHouseAddress} onChange={(e) => setRegHouseAddress(e.target.value)} placeholder="Số nhà, đường, phường…" />
@@ -517,7 +358,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                   <label htmlFor="signup-password">Mật khẩu</label>
                   <div className="relative">
                     <input id="signup-password" type={showRegPassword ? 'text' : 'password'} autoComplete="new-password"
-                      value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="Tối thiểu 6 ký tự" required />
+                      value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="Tối thiểu 8 ký tự" minLength={8} required />
                     <button type="button" aria-label={showRegPassword ? 'Ẩn mật khẩu đăng ký' : 'Hiện mật khẩu đăng ký'}
                       aria-controls="signup-password" onClick={() => setShowRegPassword((show) => !show)}>
                       {showRegPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
@@ -532,141 +373,15 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
               </form>
             )}
 
-            {/* TAB 3: FORGOT / RESET PASSWORD FORM (XÁC THỰC EMAIL & CCCD) */}
             {activeMode === 'forgot-password' && (
-              <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
-                <div className="account-form-heading">
-                  <h2>Quên mật khẩu</h2>
-                </div>
-                
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-900 space-y-1">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <KeyRound className="w-4 h-4 text-blue-600 shrink-0" />
-                    Đổi mật khẩu tài khoản qua CSDL Supabase
-                  </div>
-                  <p className="text-[11px] text-blue-800 leading-relaxed">
-                    Hệ thống sẽ đối chiếu trực tiếp <strong>Email</strong> và <strong>Số CCCD</strong> trên bảng dữ liệu Supabase (<code>nguoi_thue</code>, <code>chu_tro</code>, <code>quan_tri_vien</code>). Khi khớp, bạn được phép thiết lập mật khẩu mới ngay lập tức.
-                  </p>
-                </div>
-
-                {forgotError && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                    <span>{forgotError}</span>
-                  </div>
-                )}
-
-                {forgotSuccess && (
-                  <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>{forgotSuccess}</span>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
-                    1. Email đăng ký tài khoản: *
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                    <input
-                      type="email"
-                      required
-                      value={forgotEmail}
-                      onChange={(e) => setForgotEmail(e.target.value)}
-                      placeholder="vd: admin@gmail.com hoặc user@email.com"
-                      className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
-                    2. Số CCCD / CMND chính xác: *
-                  </label>
-                  <div className="relative">
-                    <CreditCard className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                    <input
-                      type="text"
-                      required
-                      value={forgotCccd}
-                      onChange={(e) => setForgotCccd(e.target.value)}
-                      placeholder="vd: 001200000001 hoặc số CCCD của bạn"
-                      className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono font-medium"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
-                    3. Mật khẩu mới (ít nhất 6 ký tự): *
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                    <input
-                      type={showForgotPw ? 'text' : 'password'}
-                      required
-                      minLength={6}
-                      value={forgotNewPassword}
-                      onChange={(e) => setForgotNewPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu mới..."
-                      className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                    />
-                    <button
-                      type="button"
-                      aria-label={showForgotPw ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
-                      onClick={() => setShowForgotPw(!showForgotPw)}
-                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
-                    >
-                      {showForgotPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
-                    4. Xác nhận mật khẩu mới: *
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                    <input
-                      type={showForgotPw ? 'text' : 'password'}
-                      required
-                      minLength={6}
-                      value={forgotConfirmPassword}
-                      onChange={(e) => setForgotConfirmPassword(e.target.value)}
-                      placeholder="Nhập lại mật khẩu mới..."
-                      className="w-full pl-10 pr-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={isResetting}
-                    className="account-submit"
-                  >
-                    <KeyRound className="w-4 h-4 text-white" />
-                    <span>{isResetting ? 'Đang đối chiếu & băm mật khẩu...' : 'Xác Nhận Đổi Mật Khẩu Trên Supabase'}</span>
-                  </button>
-                </div>
-
-                <div className="pt-2 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setActiveMode('login')}
-                    className="text-xs text-slate-600 hover:text-slate-900 font-semibold inline-flex items-center gap-1.5"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    Quay lại Đăng nhập
-                  </button>
-                </div>
-              </form>
+              <div className="account-form-heading">
+                <h2>Quên mật khẩu</h2>
+                <p>Liên hệ quản trị viên để xác minh tài khoản và đặt lại mật khẩu.</p>
+                <button type="button" className="mt-4 font-semibold text-teal-700 hover:underline"
+                  onClick={() => setActiveMode('login')}>Quay lại đăng nhập</button>
+              </div>
             )}
-
           </div>
-
         </section>
       </div>
       </main>

@@ -3,6 +3,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import { accountRouter } from "./admin";
 
 dotenv.config();
 
@@ -17,7 +18,9 @@ function getAIClient(): GoogleGenAI | null {
 export async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  const HOST = process.env.HOST || "0.0.0.0";
   app.use(express.json());
+  app.use("/api/account", accountRouter());
 
   // API Health check
   app.get("/api/health", (req, res) => {
@@ -130,8 +133,8 @@ Văn phong: Lịch sự, thấu hiểu, minh bạch, có lời cảm ơn ở cu�
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Smart Rental System server running on http://0.0.0.0:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`Smart Rental System server running on http://${HOST}:${PORT}`);
   });
 }
 

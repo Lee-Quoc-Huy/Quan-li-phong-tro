@@ -239,7 +239,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
               </label>
               <input
                 type="email"
-                readOnly={currentUser.role === 'admin'}
+                readOnly
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}

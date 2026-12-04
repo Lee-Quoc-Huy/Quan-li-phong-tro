@@ -14,7 +14,6 @@ import {
   ComplaintReport,
   SecurityEventLog,
 } from '../types';
-import { verifyPassword, hashPassword } from './security';
 import { getRoomPhotoUrls } from './roomPhotos';
 import { DEFAULT_FEATURE_FLAGS } from '../mockData';
 
@@ -34,18 +33,12 @@ export const isSupabaseConfigured = (): boolean => {
 export const supabase: SupabaseClient | null = isSupabaseConfigured()
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
-        persistSession: true,
-        autoRefreshToken: true,
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
       },
     })
   : null;
-
-export interface SupabaseAuthResult {
-  success: boolean;
-  message: string;
-  user?: User;
-  fromSupabase: boolean;
-}
 
 const toIsoDate = (value?: string): string => {
   if (!value) return new Date().toISOString().split('T')[0];
@@ -132,318 +125,6 @@ async function upsertWithColumnFallback(
 }
 
 /**
- * Tra cứu và đối chiếu tài khoản & Role trực tiếp trên các bảng ERD của Supabase:
- * - QUAN_TRI_VIEN (Admin)
- * - CHU_TRO (Landlord)
- * - NGUOI_THUE (Tenant)
- * - PROFILES (Bảng tổng hợp tương thích)
- */
-export async function verifyUserWithSupabase(
-  identifier: string,
-  enteredPassword?: string,
-  requiredRole?: UserRole
-): Promise<SupabaseAuthResult | null> {
-  if (!supabase) {
-    return null;
-  }
-
-  const cleanId = identifier.trim().toLowerCase();
-  const cleanPhone = identifier.trim().replace(/\s+/g, '');
-
-  try {
-    // 1. Thử tìm trên bảng QUAN_TRI_VIEN
-    if (!requiredRole || requiredRole === 'admin') {
-      const { data: qtvList } = await supabase
-        .from('quan_tri_vien')
-        .select('*')
-        .or(`email.ilike.${cleanId},sdt.eq.${cleanPhone},cccd.eq.${cleanId}`)
-        .limit(1);
-
-      if (qtvList && qtvList.length > 0) {
-        return await mapAndValidateUser(qtvList[0], 'admin', enteredPassword);
-      }
-    }
-
-    // 2. Thử tìm trên bảng CHU_TRO
-    if (!requiredRole || requiredRole === 'landlord') {
-      const { data: chuTroList } = await supabase
-        .from('chu_tro')
-        .select('*')
-        .or(`email.ilike.${cleanId},sdt.eq.${cleanPhone},cccd.eq.${cleanId},host_code.ilike.${cleanId}`)
-        .limit(1);
-
-      if (chuTroList && chuTroList.length > 0) {
-        const record = chuTroList[0];
-        // Enrich with khu_tro if available
-        const { data: khuData } = await supabase
-          .from('khu_tro')
-          .select('*')
-          .eq('ma_chu_tro', record.ma_chu_tro)
-          .limit(1);
-        const enriched = khuData && khuData.length > 0
-          ? { ...record, ten_khu: khuData[0].ten_khu, dia_chi: khuData[0].dia_chi || record.dia_chi }
-          : record;
-        return await mapAndValidateUser(enriched, 'landlord', enteredPassword);
-      }
-    }
-
-    // 3. Thử tìm trên bảng NGUOI_THUE
-    if (!requiredRole || requiredRole === 'tenant') {
-      const { data: nguoiThueList } = await supabase
-        .from('nguoi_thue')
-        .select('*')
-        .or(`email.ilike.${cleanId},sdt.eq.${cleanPhone},cccd.eq.${cleanId}`)
-        .limit(1);
-
-      if (nguoiThueList && nguoiThueList.length > 0) {
-        return await mapAndValidateUser(nguoiThueList[0], 'tenant', enteredPassword);
-      }
-    }
-
-    // 4. Tìm trên bảng PROFILES (bảng tổng hợp fallback)
-    const { data: profileList, error: profileError } = await supabase
-      .from('profiles')
-      .select('*')
-      .or(`email.ilike.${cleanId},phone.eq.${cleanPhone},id_card.eq.${cleanId},name.ilike.%${cleanId}%,host_code.ilike.${cleanId}`)
-      .limit(5);
-
-    if (!profileError && profileList && profileList.length > 0) {
-      const matched =
-        profileList.find(
-          (p) =>
-            (p.email && p.email.toLowerCase() === cleanId) ||
-            (p.phone && p.phone.replace(/\s+/g, '') === cleanPhone) ||
-            (p.id_card && p.id_card === cleanId)
-        ) || profileList[0];
-
-      return await mapAndValidateUser(matched, matched.role as UserRole, enteredPassword);
-    }
-
-    return {
-      success: false,
-      message: 'Tài khoản không tìm thấy trên CSDL Supabase!',
-      fromSupabase: true,
-    };
-  } catch (error: any) {
-    console.error('Lỗi khi đối chiếu Supabase:', error);
-    return null;
-  }
-}
-
-async function mapAndValidateUser(
-  dbRecord: any,
-  roleHint: UserRole,
-  enteredPassword?: string
-): Promise<SupabaseAuthResult> {
-  const actualRole: UserRole = (dbRecord.vai_tro || dbRecord.role || roleHint) as UserRole;
-
-  const status = dbRecord.trang_thai || dbRecord.status || 'active';
-  if (status === 'locked' || status === 'khoa') {
-    return {
-      success: false,
-      message: 'Tài khoản này đang bị KHÓA trên CSDL Supabase!',
-      fromSupabase: true,
-    };
-  }
-
-  const storedHash = dbRecord.password_hash || dbRecord.passwordHash;
-  if (!storedHash || !enteredPassword || !(await verifyPassword(enteredPassword, storedHash))) {
-    return {
-      success: false,
-      message: 'Đăng nhập bằng email Supabase Auth hoặc kiểm tra lại mật khẩu tài khoản cũ.',
-      fromSupabase: true,
-    };
-  }
-
-  const mappedUser: User = {
-    id: String(dbRecord.ma_qtv || dbRecord.ma_chu_tro || dbRecord.ma_nt || dbRecord.id),
-    name: dbRecord.ho_ten || dbRecord.name || 'Người dùng',
-    email: dbRecord.email || '',
-    phone: dbRecord.sdt || dbRecord.phone || '',
-    role: actualRole,
-    avatar: dbRecord.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-    age: dbRecord.age || 25,
-    idCard: dbRecord.cccd || dbRecord.id_card || dbRecord.idCard || '',
-    hometown: dbRecord.dia_chi || dbRecord.hometown || '',
-    status: status === 'active' ? 'active' : status === 'pending_approval' ? 'pending_approval' : 'locked',
-    joinedAt: dbRecord.ngay_tao || dbRecord.created_at || dbRecord.joined_at || new Date().toISOString(),
-    hostCode: dbRecord.host_code || dbRecord.hostCode,
-    landlordId: dbRecord.ma_chu_tro || dbRecord.landlord_id || dbRecord.landlordId,
-    houseName: dbRecord.ten_khu || dbRecord.house_name || dbRecord.houseName,
-    houseAddress: dbRecord.dia_chi || dbRecord.house_address || dbRecord.houseAddress,
-    roomId: dbRecord.ma_phong || dbRecord.room_id || dbRecord.roomId,
-    licenseTier: dbRecord.license_tier || (actualRole === 'admin' ? 'enterprise' : actualRole === 'landlord' ? 'pro' : 'standard'),
-    passwordHash: storedHash || undefined,
-  };
-
-  return {
-    success: true,
-    message: `Đã xác thực và đối chiếu thành công vai trò [${actualRole.toUpperCase()}] từ CSDL Supabase!`,
-    user: mappedUser,
-    fromSupabase: true,
-  };
-}
-
-export async function resetPasswordWithEmailAndCccd(
-  email: string,
-  cccd: string,
-  newPasswordPlain: string
-): Promise<{ success: boolean; message: string }> {
-  if (!supabase) {
-    return { success: false, message: 'Chưa kết nối CSDL Supabase! Vui lòng cấu hình biến môi trường VITE_SUPABASE_URL.' };
-  }
-
-  const cleanEmail = email.trim().toLowerCase();
-  const cleanCccd = cccd.trim().replace(/\s+/g, '');
-
-  if (!cleanEmail || !cleanCccd) {
-    return { success: false, message: 'Vui lòng nhập đầy đủ Email và Số CCCD!' };
-  }
-
-  if (!newPasswordPlain || newPasswordPlain.trim().length < 6) {
-    return { success: false, message: 'Mật khẩu mới phải có ít nhất 6 ký tự!' };
-  }
-
-  try {
-    const newHash = await hashPassword(newPasswordPlain.trim());
-    let found = false;
-    let targetRole = '';
-
-    const { data: ntList } = await supabase
-      .from('nguoi_thue')
-      .select('ma_nt, ho_ten, email, cccd')
-      .ilike('email', cleanEmail)
-      .eq('cccd', cleanCccd)
-      .limit(1);
-
-    if (ntList && ntList.length > 0) {
-      found = true;
-      targetRole = 'Khách thuê';
-      await supabase.from('nguoi_thue').update({ password_hash: newHash }).eq('ma_nt', ntList[0].ma_nt);
-    }
-
-    if (!found) {
-      const { data: ctList } = await supabase
-        .from('chu_tro')
-        .select('ma_chu_tro, ho_ten, email, cccd')
-        .ilike('email', cleanEmail)
-        .eq('cccd', cleanCccd)
-        .limit(1);
-
-      if (ctList && ctList.length > 0) {
-        found = true;
-        targetRole = 'Chủ trọ';
-        await supabase.from('chu_tro').update({ password_hash: newHash }).eq('ma_chu_tro', ctList[0].ma_chu_tro);
-      }
-    }
-
-    if (!found) {
-      const { data: qtvList } = await supabase
-        .from('quan_tri_vien')
-        .select('ma_qtv, ho_ten, email, cccd')
-        .ilike('email', cleanEmail)
-        .eq('cccd', cleanCccd)
-        .limit(1);
-
-      if (qtvList && qtvList.length > 0) {
-        found = true;
-        targetRole = 'Quản trị viên';
-        await supabase.from('quan_tri_vien').update({ password_hash: newHash }).eq('ma_qtv', qtvList[0].ma_qtv);
-      }
-    }
-
-    if (!found) {
-      const { data: pList } = await supabase
-        .from('profiles')
-        .select('id, name, email, id_card, role')
-        .ilike('email', cleanEmail)
-        .eq('id_card', cleanCccd)
-        .limit(1);
-
-      if (pList && pList.length > 0) {
-        found = true;
-        targetRole = pList[0].role;
-        await supabase.from('profiles').update({ password_hash: newHash }).eq('id', pList[0].id);
-      }
-    }
-
-    if (!found) {
-      return {
-        success: false,
-        message: 'Không tìm thấy tài khoản có Email và CCCD khớp nhau trên CSDL Supabase!',
-      };
-    }
-
-    await supabase.from('profiles').update({ password_hash: newHash }).ilike('email', cleanEmail);
-
-    return {
-      success: true,
-      message: `Đổi mật khẩu thành công trên CSDL Supabase cho ${targetRole}! Bạn có thể đăng nhập ngay bằng mật khẩu mới.`,
-    };
-  } catch (err: any) {
-    console.error('Lỗi khi đổi mật khẩu qua Email & CCCD trên Supabase:', err);
-    return {
-      success: false,
-      message: err.message || 'Lỗi hệ thống khi cập nhật mật khẩu lên Supabase!',
-    };
-  }
-}
-
-export async function changePasswordInSupabase(
-  user: User,
-  oldPasswordPlain: string,
-  newPasswordPlain: string
-): Promise<{ success: boolean; message: string }> {
-  if (!supabase) {
-    return { success: false, message: 'Chưa kết nối Supabase, chỉ cập nhật nội bộ.' };
-  }
-
-  try {
-    if (user.passwordHash) {
-      const isOldValid = await verifyPassword(oldPasswordPlain, user.passwordHash);
-      if (!isOldValid) {
-        return { success: false, message: 'Mật khẩu hiện tại không chính xác trên CSDL!' };
-      }
-    }
-
-    const newHash = await hashPassword(newPasswordPlain.trim());
-
-    if (user.role === 'admin') {
-      await supabase
-        .from('quan_tri_vien')
-        .update({ password_hash: newHash })
-        .or(`email.ilike.${user.email},ma_qtv.eq.${user.id}`);
-    } else if (user.role === 'landlord') {
-      await supabase
-        .from('chu_tro')
-        .update({ password_hash: newHash })
-        .or(`email.ilike.${user.email},ma_chu_tro.eq.${user.id}`);
-    } else {
-      await supabase
-        .from('nguoi_thue')
-        .update({ password_hash: newHash })
-        .or(`email.ilike.${user.email},ma_nt.eq.${user.id}`);
-    }
-
-    await supabase
-      .from('profiles')
-      .update({ password_hash: newHash })
-      .or(`email.ilike.${user.email},id.eq.${user.id}`);
-
-    return {
-      success: true,
-      message: 'Đã đổi mật khẩu thành công và đồng bộ mã băm an toàn vào CSDL Supabase!',
-    };
-  } catch (err: any) {
-    console.error('Lỗi đổi mật khẩu Supabase:', err);
-    return {
-      success: false,
-      message: err.message || 'Lỗi khi cập nhật mật khẩu trên Supabase!',
-    };
-  }
-}
-
-/**
  * Đồng bộ hoặc cập nhật hồ sơ người dùng lên Supabase (lưu vào bảng ERD + profiles)
  */
 export async function saveProfileToSupabase(user: User): Promise<boolean> {
@@ -459,7 +140,6 @@ export async function saveProfileToSupabase(user: User): Promise<boolean> {
           email: user.email,
           dia_chi: user.houseAddress || user.hometown || '',
           cccd: user.idCard || '',
-          password_hash: user.passwordHash || undefined,
           avatar: user.avatar,
           host_code: user.hostCode,
           trang_thai: user.status,
@@ -476,7 +156,6 @@ export async function saveProfileToSupabase(user: User): Promise<boolean> {
           email: user.email,
           cccd: user.idCard || '',
           dia_chi: user.hometown || user.houseAddress || '',
-          password_hash: user.passwordHash || undefined,
           avatar: user.avatar,
           ma_phong: user.roomId || null,
           ma_chu_tro: user.landlordId || null,
@@ -494,7 +173,6 @@ export async function saveProfileToSupabase(user: User): Promise<boolean> {
           email: user.email,
           cccd: user.idCard || '',
           vai_tro: 'admin',
-          password_hash: user.passwordHash || undefined,
           avatar: user.avatar,
           trang_thai: user.status,
         },
@@ -504,34 +182,24 @@ export async function saveProfileToSupabase(user: User): Promise<boolean> {
     }
 
     const payload = {
-      id: user.id,
       name: user.name,
-      email: user.email,
       phone: user.phone,
-      role: user.role,
       avatar: user.avatar,
       age: user.age ?? 25,
       id_card: user.idCard || '',
       hometown: user.hometown || '',
-      status: user.status,
       host_code: user.hostCode || null,
       landlord_id: user.landlordId || null,
       house_name: user.houseName || null,
       house_address: user.houseAddress || null,
       room_id: user.roomId || null,
       license_tier: user.licenseTier || (user.role === 'admin' ? 'enterprise' : user.role === 'landlord' ? 'pro' : 'standard'),
-      password_hash: user.passwordHash || undefined,
       updated_at: new Date().toISOString(),
     };
 
-    const { house_name, house_address, ...fallbackPayload } = payload;
-    return await upsertWithColumnFallback(
-      'profiles',
-      payload,
-      fallbackPayload,
-      'id',
-      'Lỗi ghi profiles vào Supabase'
-    );
+    const { data, error } = await supabase.from('profiles').update(payload).eq('id', user.id).select('id').maybeSingle();
+    if (error) handleSupabaseError('profiles', 'Lỗi ghi profiles vào Supabase', error);
+    return !error && Boolean(data);
   } catch (err) {
     console.error('Supabase upsert error:', err);
     return false;
@@ -543,7 +211,7 @@ export async function fetchUsersFromSupabase(): Promise<User[] | null> {
 
   try {
     const [{ data: profilesData, error }, { data: khuData }] = await Promise.all([
-      supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+      supabase.from('profiles').select('id,name,email,phone,role,avatar,age,id_card,hometown,status,created_at,host_code,landlord_id,house_name,house_address,room_id,license_tier').order('created_at', { ascending: false }),
       supabase.from('khu_tro').select('*'),
     ]);
 
@@ -568,17 +236,16 @@ export async function fetchUsersFromSupabase(): Promise<User[] | null> {
         role: (dbRecord.role as UserRole) || 'tenant',
         avatar: dbRecord.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
         age: dbRecord.age || 25,
-        idCard: dbRecord.id_card || dbRecord.idCard || '',
+        idCard: dbRecord.id_card || '',
         hometown: dbRecord.hometown || '',
         status: dbRecord.status || 'active',
-        joinedAt: dbRecord.created_at || dbRecord.joined_at || new Date().toISOString(),
-        hostCode: dbRecord.host_code || dbRecord.hostCode || undefined,
-        landlordId: dbRecord.landlord_id || dbRecord.landlordId || undefined,
-        houseName: khu?.ten_khu || dbRecord.house_name || dbRecord.houseName || undefined,
-        houseAddress: khu?.dia_chi || dbRecord.house_address || dbRecord.houseAddress || undefined,
-        roomId: dbRecord.room_id || dbRecord.roomId || undefined,
-        licenseTier: dbRecord.license_tier || dbRecord.licenseTier || 'standard',
-        passwordHash: dbRecord.password_hash || undefined,
+        joinedAt: dbRecord.created_at || new Date().toISOString(),
+        hostCode: dbRecord.host_code || undefined,
+        landlordId: dbRecord.landlord_id || undefined,
+        houseName: khu?.ten_khu || dbRecord.house_name || undefined,
+        houseAddress: khu?.dia_chi || dbRecord.house_address || undefined,
+        roomId: dbRecord.room_id || undefined,
+        licenseTier: dbRecord.license_tier || 'standard',
       };
     });
   } catch (err) {

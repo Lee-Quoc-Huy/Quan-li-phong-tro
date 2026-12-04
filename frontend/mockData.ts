@@ -13,7 +13,6 @@ import {
   SecurityEventLog,
 } from './types';
 
-import { ADMIN_PASSWORD_HASH } from './lib/security';
 
 export const ADMIN_USER: User = {
   id: 'admin_root',
@@ -26,7 +25,6 @@ export const ADMIN_USER: User = {
   status: 'active',
   joinedAt: '2026-01-01',
   licenseTier: 'enterprise',
-  passwordHash: ADMIN_PASSWORD_HASH,
 };
 
 export const generateRandomHostCode = (): string => {

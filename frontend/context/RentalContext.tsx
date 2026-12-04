@@ -1,15 +1,11 @@
-import { rentalRpc } from '../lib/rentalViewings';
+import { accountRequest, accountRpc } from '../lib/accountSession';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import confetti from 'canvas-confetti';
 import {
   isSupabaseConfigured,
-  verifyUserWithSupabase,
   supabase,
   saveProfileToSupabase,
   fetchUsersFromSupabase,
-  resetPasswordWithEmailAndCccd,
-  changePasswordInSupabase,
-  saveClusterToSupabase,
   saveRoomToSupabase,
   deleteRoomFromSupabase,
   fetchRoomsFromSupabase,
@@ -36,11 +32,6 @@ import {
   saveSettingsToSupabase,
   fetchSettingsFromSupabase,
 } from '../lib/supabase';
-import {
-  hashPassword,
-  verifyPassword,
-  ADMIN_PASSWORD_HASH,
-} from '../lib/security';
 import {
   User,
   Room,
@@ -80,18 +71,7 @@ interface RentalContextType {
   // Current active session & auth
   isAuthenticated: boolean;
   isSupabaseConnected: boolean;
-  login: (identifier: string, password?: string, role?: UserRole) => Promise<{ success: boolean; message: string; user?: User; fromSupabase?: boolean }>;
-  registerUser: (userData: {
-    name: string;
-    phone: string;
-    password?: string;
-    email?: string;
-    idCard?: string;
-    role: UserRole;
-    houseName?: string;
-    houseAddress?: string;
-  }) => Promise<{ success: boolean; message: string; user?: User }>;
-  logout: () => void;
+  logout: () => Promise<void>;
 
   currentUser: User;
   setCurrentUser: (user: User) => void;
@@ -222,7 +202,6 @@ interface RentalContextType {
   issueLicense: (landlordId: string, plan: SystemLicense['plan'], maxRooms: number) => void;
   updateUserProfile: (updates: Partial<User>) => Promise<void>;
   changePassword: (oldPassword: string, newPassword: string) => Promise<{ success: boolean; message: string }>;
-  resetPasswordByEmailAndCccd: (email: string, cccd: string, newPassword: string) => Promise<{ success: boolean; message: string }>;
 
   // Reset application data
   resetAllData: () => void;
@@ -265,10 +244,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return DEFAULT_EMPTY_USER;
   });
 
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY}_is_authenticated`);
-    return saved !== null ? JSON.parse(saved) : false;
-  });
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   const [settings, setSettings] = useState<LandlordSettings>(() => {
     const savedUserStr = localStorage.getItem(`${STORAGE_KEY}_current_user`);
@@ -443,7 +419,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         if (!curr || !curr.id) return curr;
         if (curr.role === 'admin' || curr.id === 'admin_root') {
           const match = finalUsers.find((u) => u.id === curr.id);
-          return match ? { ...curr, ...match } : curr;
+          return match ? { ...curr, ...match, email: curr.email } : curr;
         }
         const match = finalUsers.find((u) => u.id === curr.id);
         if (!match || match.status === 'locked') {
@@ -452,7 +428,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           localStorage.setItem(`${STORAGE_KEY}_is_authenticated`, 'false');
           return DEFAULT_EMPTY_USER;
         }
-        return match ? { ...curr, ...match } : curr;
+        return match ? { ...curr, ...match, email: curr.email } : curr;
       });
     }
 
@@ -679,328 +655,26 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const markAllNotificationsAsRead = () =>
     markNotificationsRead(userNotifications.filter((item) => !item.isRead).map((item) => item.id));
 
-  const login = async (
-    identifier: string,
-    password?: string,
-    role?: UserRole
-  ): Promise<{ success: boolean; message: string; user?: User; fromSupabase?: boolean }> => {
-    const cleanId = identifier.trim().toLowerCase();
-    const cleanPhone = identifier.trim().replace(/\s+/g, '');
-    const enteredPassword = (password || '').trim();
-
-    // 1. ĐỐI CHIẾU TRỰC TIẾP TRÊN CSDL SUPABASE SQL
-    if (isSupabaseConfigured()) {
-      const supaResult = await verifyUserWithSupabase(identifier, enteredPassword, role);
-      if (supaResult) {
-        if (!supaResult.success) {
-          return {
-            success: false,
-            message: supaResult.message,
-            fromSupabase: true,
-          };
-        }
-
-        if (supaResult.user) {
-          const verifiedUser = supaResult.user;
-          if (verifiedUser.role === 'admin') {
-            return { success: false, message: 'Hãy đăng nhập bằng email của admin đã liên kết với Supabase Auth.' };
-          }
-
-          setUsers((prev) => {
-            const exists = prev.some(
-              (u) =>
-                u.id === verifiedUser.id ||
-                (u.email && verifiedUser.email && u.email.toLowerCase() === verifiedUser.email.toLowerCase())
-            );
-            if (exists) {
-              return prev.map((u) =>
-                u.id === verifiedUser.id ||
-                (u.email && verifiedUser.email && u.email.toLowerCase() === verifiedUser.email.toLowerCase())
-                  ? verifiedUser
-                  : u
-              );
-            }
-            return [verifiedUser, ...prev];
-          });
-
-          setCurrentUser(verifiedUser);
-          setIsAuthenticated(true);
-
-          try {
-            confetti({
-              particleCount: 50,
-              spread: 70,
-              origin: { y: 0.65 },
-            });
-          } catch {
-            // ignore
-          }
-
-          return {
-            success: true,
-            message: supaResult.message,
-            user: verifiedUser,
-            fromSupabase: true,
-          };
-        }
-      }
-    }
-
-    if (isSupabaseConfigured()) {
-      return { success: false, message: 'Không xác thực được tài khoản trên Supabase. Hãy kiểm tra thông tin và thử lại.' };
-    }
-
-    // 2. CHẾ ĐỘ NỘI BỘ (KHI CHƯA CẤU HÌNH SUPABASE URL/KEY)
-    const isAdminIdentifier =
-      cleanId === 'admin@gmail.com' || cleanId === 'admin' || cleanPhone === '0918889999';
-
-    if (isAdminIdentifier || role === 'admin') {
-      if (role && role !== 'admin') {
-        return {
-          success: false,
-          message: 'Tài khoản này là Quản Trị Viên (Admin), không thể đăng nhập với vai trò khác!',
-          fromSupabase: false,
-        };
-      }
-
-      const isPasswordValid = await verifyPassword(enteredPassword, ADMIN_PASSWORD_HASH);
-      if (!isPasswordValid) {
-        return {
-          success: false,
-          message: 'Mật khẩu Quản trị viên không chính xác! Vui lòng nhập đúng mật khẩu Quản trị.',
-          fromSupabase: false,
-        };
-      }
-
-      let adminAccount = users.find((u) => u.role === 'admin' || u.email.toLowerCase() === 'admin@gmail.com');
-      if (!adminAccount) {
-        adminAccount = ADMIN_USER;
-        setUsers((prev) => [ADMIN_USER, ...prev.filter((u) => u.id !== 'admin_root')]);
-      } else if (adminAccount.id === 'admin_root') {
-        adminAccount = { ...adminAccount, email: ADMIN_USER.email, passwordHash: ADMIN_PASSWORD_HASH };
-      }
-
-      setCurrentUser(adminAccount);
-      setIsAuthenticated(true);
-
-      try {
-        confetti({
-          particleCount: 60,
-          spread: 80,
-          origin: { y: 0.6 },
-        });
-      } catch {
-        // ignore
-      }
-
-      return {
-        success: true,
-        message: `Đăng nhập quyền Quản Trị Viên [ADMIN] thành công! Chào mừng ${adminAccount.name}.`,
-        user: adminAccount,
-        fromSupabase: false,
-      };
-    }
-
-    const found = users.find((u) => {
-      const uPhone = u.phone.replace(/\s+/g, '');
-      const uEmail = u.email.toLowerCase();
-      const uName = u.name.toLowerCase();
-      const uHostCode = u.hostCode?.toLowerCase();
-
-      const matchesIdentifier =
-        uPhone === cleanPhone ||
-        uEmail === cleanId ||
-        uName === cleanId ||
-        uName.includes(cleanId) ||
-        (uHostCode && uHostCode === cleanId);
-
-      if (role) {
-        return matchesIdentifier && u.role === role;
-      }
-      return matchesIdentifier;
-    });
-
-    if (!found) {
-      const wrongRoleUser = users.find((u) => {
-        const uPhone = u.phone.replace(/\s+/g, '');
-        const uEmail = u.email.toLowerCase();
-        return uPhone === cleanPhone || uEmail === cleanId;
-      });
-
-      if (wrongRoleUser && role && wrongRoleUser.role !== role) {
-        return {
-          success: false,
-          message: `Sai vai trò đăng nhập! Tài khoản này có quyền [${wrongRoleUser.role.toUpperCase()}], không phải [${role.toUpperCase()}].`,
-          fromSupabase: false,
-        };
-      }
-
-      return {
-        success: false,
-        message: 'Tài khoản không tồn tại trên hệ thống! Vui lòng kiểm tra lại Số điện thoại / Email hoặc chọn Đăng ký mới.',
-        fromSupabase: false,
-      };
-    }
-
-    if (found.status === 'locked') {
-      return {
-        success: false,
-        message: 'Tài khoản của bạn đã bị khóa bởi Quản trị viên hệ thống! Vui lòng liên hệ hỗ trợ.',
-        fromSupabase: false,
-      };
-    }
-
-    if (role && found.role !== role) {
-      return {
-        success: false,
-        message: `Vai trò không khớp! Tài khoản này có quyền [${found.role.toUpperCase()}].`,
-        fromSupabase: false,
-      };
-    }
-
-    if (found.passwordHash) {
-      const isMatch = await verifyPassword(enteredPassword, found.passwordHash);
-      if (!isMatch) {
-        return {
-          success: false,
-          message: 'Mật khẩu đăng nhập không chính xác! Vui lòng thử lại.',
-          fromSupabase: false,
-        };
-      }
-    }
-
-    setCurrentUser(found);
-    setIsAuthenticated(true);
-
-    try {
-      confetti({
-        particleCount: 40,
-        spread: 60,
-        origin: { y: 0.7 },
-      });
-    } catch {
-      // ignore
-    }
-
-    return {
-      success: true,
-      message: `Đăng nhập thành công với vai trò [${found.role.toUpperCase()}]! Chào mừng ${found.name}.`,
-      user: found,
-      fromSupabase: false,
-    };
-  };
-
-  const registerUser = async (userData: {
-    name: string;
-    phone: string;
-    password?: string;
-    email?: string;
-    idCard?: string;
-    role: UserRole;
-    houseName?: string;
-    houseAddress?: string;
-  }): Promise<{ success: boolean; message: string; user?: User }> => {
-    const cleanPhone = userData.phone.trim().replace(/\s+/g, '');
-    const cleanEmail = (userData.email || '').trim().toLowerCase();
-
-    const existing = users.find(
-      (u) =>
-        u.phone.replace(/\s+/g, '') === cleanPhone ||
-        (cleanEmail && u.email && u.email.toLowerCase() === cleanEmail)
-    );
-    if (existing) {
-      return {
-        success: false,
-        message: 'Số điện thoại hoặc Email này đã được đăng ký tài khoản! Vui lòng đăng nhập.',
-      };
-    }
-
-    const newId = `user_${userData.role}_${Date.now()}`;
-    const generatedHostCode = userData.role === 'landlord' ? generateRandomHostCode() : undefined;
-
-    let pwHash: string | undefined = undefined;
-    if (userData.password && userData.password.trim()) {
-      pwHash = await hashPassword(userData.password.trim());
-    }
-
-    const landlordHouseName =
-      userData.role === 'landlord'
-        ? userData.houseName?.trim() || `Dãy Trọ ${userData.name.trim()}`
-        : undefined;
-    const landlordHouseAddress =
-      userData.role === 'landlord' ? userData.houseAddress?.trim() || '' : undefined;
-
-    const newUser: User = {
-      id: newId,
-      name: userData.name.trim(),
-      phone: cleanPhone,
-      email: cleanEmail || `${cleanPhone}@troxanh.vn`,
-      idCard: userData.idCard?.trim() || '',
-      role: userData.role,
-      avatar:
-        userData.role === 'landlord'
-          ? 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80'
-          : 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
-      status: 'active',
-      joinedAt: new Date().toISOString().split('T')[0],
-      hostCode: generatedHostCode,
-      houseName: landlordHouseName,
-      houseAddress: landlordHouseAddress,
-      licenseTier: userData.role === 'landlord' ? 'pro' : undefined,
-      passwordHash: pwHash,
-    };
-
-    setUsers((prev) => [newUser, ...prev]);
-
-    // Lưu tuần tự vào Supabase SQL: tạo chu_tro/nguoi_thue/profiles TRƯỚC rồi mới tạo khu_tro & cai_dat_he_thong
-    if (isSupabaseConfigured()) {
-      await saveProfileToSupabase(newUser);
-    }
-
-    if (userData.role === 'landlord') {
-      const newSettings: LandlordSettings = {
-        ...INITIAL_LANDLORD_SETTINGS,
-        landlordId: newId,
-        houseName: landlordHouseName || `Dãy Trọ ${userData.name.trim()}`,
-        houseAddress: landlordHouseAddress || '',
-        hostCode: generatedHostCode || generateRandomHostCode(),
-      };
-      setSettings(newSettings);
-      localStorage.setItem(`${STORAGE_KEY}_settings_${newId}`, JSON.stringify(newSettings));
-      if (isSupabaseConfigured()) {
-        await saveClusterToSupabase(newId, newSettings.houseName, newSettings.houseAddress);
-        await saveSettingsToSupabase(newSettings);
-      }
-    }
-
-    setCurrentUser(newUser);
-    setIsAuthenticated(true);
-
-    try {
-      confetti({
-        particleCount: 70,
-        spread: 80,
-        origin: { y: 0.6 },
-      });
-    } catch {
-      // ignore
-    }
-
-    return {
-      success: true,
-      message: 'Đăng ký tài khoản thành công! Bạn đã được đăng nhập tự động.',
-      user: newUser,
-    };
-  };
-
-  const logout = () => {
-    void supabase?.auth.signOut({ scope: 'local' });
+  const clearSession = useCallback(() => {
     setIsAuthenticated(false);
     setCurrentUser(DEFAULT_EMPTY_USER);
     localStorage.removeItem(`${STORAGE_KEY}_current_user`);
-    localStorage.setItem(`${STORAGE_KEY}_is_authenticated`, 'false');
-  };
+    localStorage.removeItem(`${STORAGE_KEY}_is_authenticated`);
+  }, []);
 
+  useEffect(() => {
+    window.addEventListener('account-session-expired', clearSession);
+    return () => window.removeEventListener('account-session-expired', clearSession);
+  }, [clearSession]);
+
+  const logout = async () => {
+    try {
+      await accountRequest('logout', {});
+      clearSession();
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Không thể đăng xuất.');
+    }
+  };
   // Watcher: Tự động ngắt phiên đăng nhập nếu tài khoản bị Admin xóa
   useEffect(() => {
     if (isAuthenticated && currentUser.id && currentUser.role !== 'admin' && currentUser.id !== 'admin_root') {
@@ -1458,7 +1132,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           ...tenant,
           roomId: undefined,
           landlordId: undefined,
-          status: 'pending_approval',
         };
         saveProfileToSupabase(updatedTenant);
         setUsers((prev) => prev.map((u) => (u.id === tenantId ? updatedTenant : u)));
@@ -1720,14 +1393,13 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         ...targetUser,
         roomId: undefined,
         landlordId: undefined,
-        status: 'pending_approval',
       };
       saveProfileToSupabase(updatedUser);
     }
 
     setUsers((prev) =>
       prev.map((u) =>
-        u.id === tenantId ? { ...u, roomId: undefined, landlordId: undefined, status: 'pending_approval' } : u
+        u.id === tenantId ? { ...u, roomId: undefined, landlordId: undefined } : u
       )
     );
 
@@ -1759,13 +1431,12 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           ...tenant,
           roomId: undefined,
           landlordId: undefined,
-          status: 'pending_approval',
         };
         saveProfileToSupabase(updatedUser);
       }
       setUsers((prev) =>
         prev.map((u) =>
-          u.id === tenantId ? { ...u, roomId: undefined, landlordId: undefined, status: 'pending_approval' } : u
+          u.id === tenantId ? { ...u, roomId: undefined, landlordId: undefined } : u
         )
       );
       syncToGoogleSheet('DELETE', {
@@ -1829,7 +1500,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           const updatedUser = {
             ...u,
             roomId: undefined,
-            status: 'pending_approval' as const,
           };
           saveProfileToSupabase(updatedUser);
           return updatedUser;
@@ -2376,7 +2046,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
   const triggerEmergencyAlarm = async (reason: string) => {
     if (currentUser.role === 'admin') {
-      await rentalRpc<void>('rental_admin_alarm', { reason });
+      await accountRpc<void>('rental_admin_alarm', { reason });
       setSettings((prev) => ({ ...prev, adminAlarmReason: reason.trim().slice(0, 500) }));
       return;
     }
@@ -2409,7 +2079,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
   const dismissEmergencyAlarm = async () => {
     if (currentUser.role === 'admin') {
-      await rentalRpc<void>('rental_admin_alarm', { reason: null });
+      await accountRpc<void>('rental_admin_alarm', { reason: null });
       setSettings((prev) => ({ ...prev, adminAlarmReason: undefined }));
       return;
     }
@@ -2529,19 +2199,19 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     const user = users.find((candidate) => candidate.id === userId);
     if (!user) throw new Error('Không tìm thấy tài khoản.');
     const status = user.status === 'locked' ? 'active' : 'locked';
-    await rentalRpc<void>('rental_admin_account_status', { target_id: userId, new_status: status });
+    await accountRpc<void>('rental_admin_account_status', { target_id: userId, new_status: status });
     setUsers((current) => current.map((candidate) => candidate.id === userId ? { ...candidate, status } : candidate));
   };
 
   const deleteUser = async (userId: string) => {
-    await rentalRpc<void>('rental_admin_remove', { target_id: userId });
+    await accountRpc<void>('rental_admin_remove', { target_id: userId });
     localStorage.removeItem(`${STORAGE_KEY}_settings_${userId}`);
     localStorage.removeItem(`${STORAGE_KEY}_features_${userId}`);
     await hydrateAllFromSupabase();
   };
 
   const deleteAllNonAdminUsers = async () => {
-    await rentalRpc<void>('rental_admin_remove', { target_id: null, confirm_all: true });
+    await accountRpc<void>('rental_admin_remove', { target_id: null, confirm_all: true });
     hydrationVersion.current += 1;
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(`${STORAGE_KEY}_settings_`) || key.startsWith(`${STORAGE_KEY}_features_`)) {
@@ -2625,10 +2295,10 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   const updateFeatureFlags = useCallback((flags: Partial<SystemFeatureFlags>, targetLandlordId?: string) =>
-    rentalRpc<Partial<SystemFeatureFlags>>('rental_admin_features', { target_id: targetLandlordId ?? null, flags }), []);
+    accountRpc<Partial<SystemFeatureFlags>>('rental_admin_features', { target_id: targetLandlordId ?? null, flags }), []);
 
   const resolveComplaint = async (complaintId: string, response: string) => {
-    await rentalRpc<void>('rental_admin_resolve_complaint', { complaint_id: complaintId, response });
+    await accountRpc<void>('rental_admin_resolve_complaint', { complaint_id: complaintId, response });
     setComplaints((current) => current.map((complaint) =>
       complaint.id === complaintId ? { ...complaint, status: 'resolved', adminResponse: response.trim() } : complaint));
   };
@@ -2654,167 +2324,24 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   const updateUserProfile = async (updates: Partial<User>) => {
-    if (currentUser.role === 'admin' && isSupabaseConfigured()) {
-      const { name, phone, idCard, age, avatar } = updates;
-      const changes = { name, phone, idCard, age, avatar };
-      await rentalRpc<void>('rental_admin_profile', { changes });
-      const saved = Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
-      setCurrentUser((previous) => ({ ...previous, ...saved }));
-      setUsers((previous) => previous.map((user) => user.id === currentUser.id ? { ...user, ...saved } : user));
-      return;
+    const { name, phone, idCard, age, avatar, houseName, houseAddress } = updates;
+    const saved = await accountRequest<User>('profile', { name, phone, idCard, age, avatar, houseName, houseAddress });
+    setCurrentUser((previous) => ({ ...previous, ...saved }));
+    setUsers((previous) => previous.map((user) => user.id === saved.id ? { ...user, ...saved } : user));
+    if (saved.role === 'landlord' && (houseName !== undefined || houseAddress !== undefined)) {
+      setSettings((previous) => ({
+        ...previous, houseName: saved.houseName ?? previous.houseName, houseAddress: saved.houseAddress ?? previous.houseAddress,
+      }));
     }
-    setCurrentUser((prev) => {
-      const updated = { ...prev, ...updates };
-      setUsers((uList) => uList.map((u) => (u.id === prev.id ? updated : u)));
-
-      if (isSupabaseConfigured()) {
-        saveProfileToSupabase(updated).catch(console.error);
-      }
-
-      if (prev.role === 'landlord' && (updates.houseName !== undefined || updates.houseAddress !== undefined)) {
-        const newSettings: LandlordSettings = {
-          ...settings,
-          landlordId: prev.id,
-          ...(updates.houseName !== undefined ? { houseName: updates.houseName.trim() } : {}),
-          ...(updates.houseAddress !== undefined ? { houseAddress: updates.houseAddress.trim() } : {}),
-        };
-        setSettings(newSettings);
-        localStorage.setItem(`${STORAGE_KEY}_settings_${prev.id}`, JSON.stringify(newSettings));
-        saveClusterToSupabase(prev.id, newSettings.houseName, newSettings.houseAddress);
-        saveSettingsToSupabase(newSettings);
-      }
-
-      return updated;
-    });
   };
-
-  const changePassword = async (
-    oldPassword: string,
-    newPassword: string
-  ): Promise<{ success: boolean; message: string }> => {
-    if (!currentUser || !currentUser.id) {
-      return { success: false, message: 'Bạn chưa đăng nhập vào hệ thống!' };
+  const changePassword = async (oldPassword: string, newPassword: string) => {
+    try {
+      await accountRequest('password', { oldPassword, newPassword });
+      return { success: true, message: 'Đã đổi mật khẩu.' };
+    } catch (error) {
+      return { success: false, message: error instanceof Error ? error.message : 'Không thể đổi mật khẩu.' };
     }
-
-    const cleanOld = (oldPassword || '').trim();
-    const cleanNew = (newPassword || '').trim();
-
-    if (!cleanOld) {
-      return { success: false, message: 'Vui lòng nhập mật khẩu hiện tại!' };
-    }
-
-    if (!cleanNew || cleanNew.length < 6) {
-      return { success: false, message: 'Mật khẩu mới phải có ít nhất 6 ký tự để đảm bảo an toàn!' };
-    }
-
-    if (cleanOld === cleanNew) {
-      return { success: false, message: 'Mật khẩu mới không được trùng với mật khẩu cũ!' };
-    }
-
-    if (supabase && currentUser.role === 'admin') {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.user.email) return { success: false, message: 'Hãy đăng nhập bằng tài khoản admin Supabase Auth đã liên kết.' };
-      const { error: verifyError } = await supabase.auth.signInWithPassword({ email: session.user.email, password: cleanOld });
-      if (verifyError) return { success: false, message: 'Không xác thực được mật khẩu hiện tại.' };
-      const { error } = await supabase.auth.updateUser({ password: cleanNew });
-      return error ? { success: false, message: error.message }
-        : { success: true, message: 'Đã đổi mật khẩu đăng nhập trên Supabase Auth.' };
-    }
-
-    let isOldValid = false;
-    if (currentUser.role === 'admin' || currentUser.id === 'admin_root') {
-      const currentHash = currentUser.passwordHash || ADMIN_PASSWORD_HASH;
-      isOldValid = await verifyPassword(cleanOld, currentHash);
-    } else if (currentUser.passwordHash) {
-      isOldValid = await verifyPassword(cleanOld, currentUser.passwordHash);
-    } else {
-      isOldValid = true;
-    }
-
-    if (!isOldValid) {
-      return { success: false, message: 'Mật khẩu hiện tại không chính xác! Vui lòng thử lại.' };
-    }
-
-    const newHash = await hashPassword(cleanNew);
-    const updatedUser: User = {
-      ...currentUser,
-      passwordHash: newHash,
-    };
-
-    setCurrentUser(updatedUser);
-    setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? updatedUser : u)));
-
-    if (isSupabaseConfigured()) {
-      await changePasswordInSupabase(currentUser, cleanOld, cleanNew);
-      await saveProfileToSupabase(updatedUser);
-    }
-
-    return {
-      success: true,
-      message: 'Đổi mật khẩu thành công! Mật khẩu mới đã được băm bảo mật và đồng bộ vào CSDL SQL.',
-    };
   };
-
-  const resetPasswordByEmailAndCccd = async (
-    email: string,
-    cccd: string,
-    newPassword: string
-  ): Promise<{ success: boolean; message: string }> => {
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanCccd = cccd.trim().replace(/\s+/g, '');
-    const cleanNew = (newPassword || '').trim();
-
-    if (!cleanEmail || !cleanCccd) {
-      return { success: false, message: 'Vui lòng nhập đầy đủ Email và Số CCCD!' };
-    }
-
-    if (!cleanNew || cleanNew.length < 6) {
-      return { success: false, message: 'Mật khẩu mới phải có ít nhất 6 ký tự để bảo vệ tài khoản!' };
-    }
-
-    if (isSupabaseConfigured()) {
-      const supaRes = await resetPasswordWithEmailAndCccd(cleanEmail, cleanCccd, cleanNew);
-      if (supaRes.success) {
-        const newHash = await hashPassword(cleanNew);
-        setUsers((prev) =>
-          prev.map((u) => {
-            if (
-              (u.email && u.email.toLowerCase() === cleanEmail) ||
-              (u.idCard && u.idCard.replace(/\s+/g, '') === cleanCccd)
-            ) {
-              return { ...u, passwordHash: newHash };
-            }
-            return u;
-          })
-        );
-      }
-      return supaRes;
-    }
-
-    const targetUser = users.find(
-      (u) =>
-        u.email.toLowerCase() === cleanEmail &&
-        u.idCard &&
-        u.idCard.replace(/\s+/g, '') === cleanCccd
-    );
-
-    if (!targetUser) {
-      return {
-        success: false,
-        message: 'Không tìm thấy tài khoản có Email và CCCD khớp nhau trên CSDL!',
-      };
-    }
-
-    const newHash = await hashPassword(cleanNew);
-    const updated = { ...targetUser, passwordHash: newHash };
-    setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? updated : u)));
-
-    return {
-      success: true,
-      message: `Đổi mật khẩu thành công cho ${targetUser.name}! Bạn có thể đăng nhập ngay bằng mật khẩu mới.`,
-    };
-  };
-
   const resetAllData = () => {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(`${STORAGE_KEY}_`) && !key.endsWith('_current_user') && !key.endsWith('_is_authenticated')) {
@@ -2954,8 +2481,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         },
         isAuthenticated,
         isSupabaseConnected: isSupabaseConfigured(),
-        login,
-        registerUser,
         logout,
         currentUser,
         setCurrentUser,
@@ -3019,7 +2544,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         issueLicense,
         updateUserProfile,
         changePassword,
-        resetPasswordByEmailAndCccd,
         resetAllData,
       }}
     >

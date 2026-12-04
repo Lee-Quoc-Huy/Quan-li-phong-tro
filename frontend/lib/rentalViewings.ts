@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { accountRequest, accountRpc } from './accountSession';
 import type { User } from '../types';
 
 export type Viewing = {
@@ -17,15 +17,10 @@ export type LandlordApplication = {
   house_name: string; address: string; status: 'pending' | 'approved' | 'rejected';
 };
 
-export async function rentalRpc<T>(functionName: string, args?: Record<string, unknown>): Promise<T> {
-  if (!supabase) throw new Error('Chưa kết nối Supabase.');
-  const { data, error } = await supabase.rpc(functionName, args);
-  if (error) throw new Error(error.message);
-  return data as T;
-}
+export const rentalRpc = accountRpc;
 
 export async function getVerifiedRentalAccount() {
-  return rentalRpc<User | { status: 'pending' | 'rejected' | 'locked' }>('rental_account');
+  return (await accountRequest<User | null>('session')) ?? { status: 'locked' as const };
 }
 
 export function visitTime(date: string, time: string) {

@@ -50,6 +50,7 @@ const MainApp: React.FC = () => {
   const [alerts, setAlerts] = useState<{ id: string; kind: string; text_body: string; read_at: string | null }[]>([]);
   const [alarmReason, setAlarmReason] = useState<string | null>(null);
   type AlertSnapshot = { alerts: typeof alerts; alarmReason: string | null };
+  const alertsRpc = rentalRpc;
 
   React.useEffect(() => {
     if (!isAuthenticated) { setAlerts([]); setAlarmReason(null); return; }
@@ -61,7 +62,7 @@ const MainApp: React.FC = () => {
       if (running) { refreshQueued = true; return; }
       running = true;
       try {
-        const snapshot = await rentalRpc<AlertSnapshot>('rental_alert_snapshot');
+        const snapshot = await alertsRpc<AlertSnapshot>('rental_alert_snapshot');
         if (!cancelled) { setAlerts(snapshot.alerts); setAlarmReason(snapshot.alarmReason); }
       } catch {
         // Keep existing alerts during a transient connection failure.
@@ -80,7 +81,7 @@ const MainApp: React.FC = () => {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('rental-alerts-refresh', refresh);
     };
-  }, [isAuthenticated, currentUser.id]);
+  }, [isAuthenticated, currentUser.id, alertsRpc]);
 
   function selectViewing(room: ViewingRoom | null) {
     setViewing(room);
@@ -202,7 +203,7 @@ const MainApp: React.FC = () => {
         onClose={() => setIsNotifDrawerOpen(false)}
         rentalAlerts={alerts}
         onMarkRentalAlertsRead={async () => {
-          const snapshot = await rentalRpc<AlertSnapshot>('rental_alert_snapshot', { mark_read: true });
+          const snapshot = await alertsRpc<AlertSnapshot>('rental_alert_snapshot', { mark_read: true });
           setAlerts(snapshot.alerts);
           setAlarmReason(snapshot.alarmReason);
         }}

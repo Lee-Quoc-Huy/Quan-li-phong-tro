@@ -1,8 +1,10 @@
 # Lịch xem phòng và duyệt chủ trọ
 
+Luồng hiện tại dùng [đăng nhập bằng email đối chiếu với SQL](DEPLOY_ACCOUNT_LOGIN.md). Các bước tạo và liên kết Supabase Auth bên dưới chỉ áp dụng cho bản triển khai cũ.
+
 1. Trong Supabase → SQL Editor, chạy `public_rental_feed.sql` nếu chưa có, sau đó chạy [rental_viewings.sql](rental_viewings.sql). Không thêm schema `rental_private` vào danh sách API được công khai.
 2. Trong **Authentication → Providers → Email**, bật đăng ký qua email và xác minh email. Trong **Authentication → URL Configuration**, đặt Site URL là tên miền Render và thêm địa chỉ chạy thử cục bộ vào Redirect URLs nếu cần. Tài khoản mới dùng email để đăng nhập. Hồ sơ chủ trọ vào hàng chờ sau khi email được xác minh và người dùng mở lại ứng dụng.
-3. Đối với admin và chủ trọ hiện có, tạo tài khoản Supabase Auth hoặc dùng tài khoản Auth đã xác minh, rồi liên kết thủ công trong SQL Editor. Kiểm tra danh tính trước khi liên kết. Điền UUID trong **Authentication → Users** và ID hồ sơ hiện có. Thực hiện riêng cho từng người có quyền; tuyệt đối không dùng vai trò đến từ metadata trình duyệt.
+3. Với chủ trọ và khách thuê hiện có, dùng tài khoản Supabase Auth đã xác minh rồi liên kết thủ công trong SQL Editor. Điền UUID trong **Authentication → Users** và ID hồ sơ hiện có. Với admin, dùng [hướng dẫn đăng nhập bằng tên người dùng](DEPLOY_ADMIN_SQL_LOGIN.md).
 
    ```sql
    INSERT INTO rental_private.accounts (auth_id, profile_id, role)
@@ -13,7 +15,7 @@
      AND u.email_confirmed_at IS NOT NULL
      AND p.id = 'ID_HO_SO_CU'
      AND p.status = 'active'
-     AND p.role IN ('admin', 'landlord', 'tenant');
+     AND p.role IN ('landlord', 'tenant');
    ```
 
 4. Dùng các biến Supabase frontend hiện có và build lại trên Render. Chỉ đưa publishable key hoặc anon key vào frontend. Chạy thêm [admin_operations.sql](admin_operations.sql) cho bản cập nhật quản trị. Chuông làm mới mỗi phút khi tab đang hiển thị.
