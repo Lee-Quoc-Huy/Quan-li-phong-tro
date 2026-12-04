@@ -8,6 +8,8 @@ import type { Request, Response } from 'express';
 import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
 import { readAdminAnalytics } from './adminAnalytics';
+import express from 'express';
+import { identityPhotoStore } from './contractIdentityPhotos';
 import { hasNewPasswordLength, passwordLengthLabel } from '../shared/passwordPolicy.mjs';
 
 const hashPassword = promisify(scrypt);
@@ -144,7 +146,8 @@ export function accountRouter() {
       res.json({ data: null });
       return;
     }
-    if (req.method !== 'GET' && (!req.is('application/json') || req.get('X-WLDT-Account') !== '1')) {
+    const photoUpload = req.method === 'POST' && /^\/contract-identity-photo\/(front|back)$/.test(req.path) && req.is('image/jpeg');
+    if (req.method !== 'GET' && ((!req.is('application/json') && !photoUpload) || req.get('X-WLDT-Account') !== '1')) {
       res.status(403).json({ message: 'Yêu cầu quản trị không hợp lệ.' });
       return;
     }
@@ -162,7 +165,7 @@ export function accountRouter() {
         const result = await action(req, res, db);
         await db.query('COMMIT');
         result.afterCommit?.();
-        res.json({ data: result.data });
+        if (!res.headersSent) res.json({ data: result.data });
       } catch (error) {
         await db?.query('ROLLBACK').catch(() => {});
         if (error instanceof AdminError) { res.status(error.status).json({ message: error.message }); return; }
@@ -243,6 +246,58 @@ export function accountRouter() {
     return { data: { landlord: self?.data ?? {}, tenant: draft.data ?? {}, room: {
       rentalType: draft.room?.rentalType, maxOccupants: draft.room?.maxOccupants, parkingFee: draft.room?.parkingFee,
     } } };
+  }));
+
+  router.get('/contract-identity-status', route(async (req, _res, db) => {
+    const { profile } = await requireSession(req, db);
+    const { rows: [identity] } = await db.query('SELECT data FROM rental_private.contract_identity WHERE profile_id=$1', [profile.id]);
+    const data = identity?.data ?? {};
+    return { data: { complete: Boolean(profile.name && profile.phone && profile.idCard && data.birth && data.idDate && data.idPlace && data.address),
+      photosEnabled: Boolean(identityPhotoStore()) } };
+  }));
+
+  router.all('/contract-identity-photo/:side', express.raw({ type: 'image/jpeg', limit: '1mb' }), route(async (req, res, db) => {
+    const { profile } = await requireSession(req, db);
+    if (!['tenant', 'landlord'].includes(profile.role)) throw new AdminError(403, 'Mục ảnh CCCD chỉ dành cho chủ trọ và khách thuê.');
+    const side = req.params.side;
+    if (side !== 'front' && side !== 'back') throw new AdminError(404, 'Không tìm thấy mặt CCCD.');
+    const store = identityPhotoStore();
+    if (!store) throw new AdminError(503, 'Chưa cấu hình kho ảnh CCCD riêng tư.');
+    const { rows: [bucket] } = await db.query(`SELECT EXISTS (
+      SELECT 1 FROM storage.buckets WHERE id='contract-identity' AND NOT public
+    ) AND EXISTS (
+      SELECT 1 FROM pg_catalog.pg_policies WHERE schemaname='storage' AND tablename='objects'
+        AND policyname='contract_identity_server_only'
+    ) AS ready`);
+    if (!bucket.ready) throw new AdminError(503, 'Chạy SQL tạo kho ảnh CCCD riêng tư trước khi sử dụng.');
+    const path = `${digest(profile.id)}/${side}.jpg`;
+    if (req.method === 'GET') {
+      const photo = await store.fetch(path, {}, true);
+      if (photo.status === 404 || (photo.status === 400 && String((await photo.json().catch(() => null))?.statusCode) === '404')) {
+        throw new AdminError(404, 'Chưa có ảnh.');
+      }
+      if (!photo.ok) throw new AdminError(503, 'Chưa đọc được ảnh CCCD.');
+      const image = Buffer.from(await photo.arrayBuffer());
+      return { data: null, afterCommit: () => { res.set('X-Content-Type-Options', 'nosniff').type('jpeg').send(image); } };
+    }
+    if (req.method !== 'POST') throw new AdminError(405, 'Phương thức không được hỗ trợ.');
+    await db.query('SELECT 1 FROM public.profiles WHERE id=$1 FOR UPDATE', [profile.id]);
+    await requireSession(req, db);
+    if (req.is('application/json') && req.body?.remove === true) {
+      if (!(await store.remove(path)).ok) throw new AdminError(503, 'Chưa xóa được ảnh CCCD.');
+      return { data: null };
+    }
+    const photo = req.body;
+    if (!Buffer.isBuffer(photo) || photo.length < 4 || photo.length > 1048576
+      || !photo.subarray(0, 3).equals(Buffer.from([255, 216, 255])) || photo.readUInt16BE(photo.length - 2) !== 0xffd9) {
+      throw new AdminError(400, 'Ảnh phải là JPEG và tối đa 1 MB.');
+    }
+    await db.query(`INSERT INTO rental_private.contract_identity(profile_id,has_identity_photos) VALUES($1,true)
+      ON CONFLICT(profile_id) DO UPDATE SET has_identity_photos=true`, [profile.id]);
+    if (!(await store.fetch(path, { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: new Uint8Array(photo) })).ok) {
+      throw new AdminError(503, 'Chưa lưu được ảnh CCCD.');
+    }
+    return { data: null };
   }));
 
   router.post('/contracts-join', route(async (req, _res, db) => {
@@ -366,7 +421,20 @@ export function accountRouter() {
     };
     if (input.requestId) Object.assign(contract, { requestId: input.requestId });
     if (action === 'confirm') {
-      const { agreementDetails: details, signedAt } = input;
+      const { agreementDetails, signedAt } = input;
+      const { rows: [identity] } = await db.query('SELECT data FROM rental_private.contract_identity WHERE profile_id=$1', [profile.id]);
+      const own = identity?.data ?? {};
+      if (![own.birth, own.idDate].every(validContractDate) || !own.idPlace?.trim() || !own.address?.trim()) {
+        throw new AdminError(400, 'Hoàn tất hồ sơ chủ trọ trong Cài đặt hồ sơ trước khi xác nhận.');
+      }
+      const { rows: [guest] } = await db.query(`SELECT identity.data FROM rental_private.contract_identity_share share
+        JOIN rental_private.contract_identity identity ON identity.profile_id=share.tenant_id
+        WHERE share.request_id=$1 AND share.tenant_id=$2 AND share.landlord_id=$3`, [previous?.chi_tiet?.requestId, tenantId, profile.id]);
+      const guestFields = { tenantBirth: 'birth', tenantIdDate: 'idDate', tenantIdPlace: 'idPlace', tenantAddress: 'address', occupation: 'occupation' };
+      const savedGuest = Object.fromEntries(Object.entries(guestFields).flatMap(([field, key]) =>
+        guest?.data?.[key]?.trim() ? [[field, guest.data[key]]] : []));
+      const details = { ...agreementDetails, ...savedGuest, landlordBirth: own.birth, landlordIdDate: own.idDate,
+        landlordIdPlace: own.idPlace, landlordAddress: own.address };
       const required = ['landlordBirth','landlordIdDate','landlordIdPlace','landlordAddress','tenantBirth','tenantIdDate','tenantIdPlace','tenantAddress',
         'roomType','capacity','occupants','paymentStart','paymentEnd','effectiveDate','handoverDate','electricity','water','condition'];
       const allowed = new Set([...required, 'occupation','companionName','companionId','companionRelation','companionName2','companionId2','companionRelation2','companionName3','companionId3','companionRelation3','parking','grace','lateInterest','notice','rules','notes',
@@ -517,6 +585,8 @@ export function accountRouter() {
       LIMIT 2 FOR UPDATE OF p`, [email, idCard.trim()]);
     if (profiles.length !== 1) return { data: false };
     const profileId = profiles[0].id;
+    const { rows: [identity] } = await db.query('SELECT to_jsonb(i) AS record FROM rental_private.contract_identity i WHERE profile_id = $1', [profileId]);
+    if (identity?.record.has_identity_photos) return { data: false };
     const salt = randomBytes(16).toString('hex');
     const hash = (await hashPassword(newPassword, salt, 64) as Buffer).toString('hex');
     await db.query(`INSERT INTO rental_private.web_credentials(profile_id,email,salt,password_hash) VALUES($1,$2,$3,$4)

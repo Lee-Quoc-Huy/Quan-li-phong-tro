@@ -414,7 +414,7 @@ export const UserProfileSettings: React.FC = () => {
           {/* Landlord Host Code Section */}
           {currentUser.role === 'landlord' && (
             <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200/80 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <div className="p-2 rounded-xl bg-amber-500 text-slate-950 font-bold">
                     <KeyRound className="w-4 h-4" />
@@ -425,7 +425,7 @@ export const UserProfileSettings: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono font-extrabold text-base text-amber-900 bg-amber-200/80 px-3 py-1.5 rounded-xl border border-amber-300">
                     {settings.hostCode}
                   </span>
@@ -468,6 +468,8 @@ export const UserProfileSettings: React.FC = () => {
 
         </form>
       </div>
+
+      {currentUser.role !== 'admin' && <ContractIdentitySettings tenant={currentUser.role === 'tenant'} />}
 
       {/* CARD 2: ĐỔI MẬT KHẨU TÀI KHOẢN */}
       <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8">
@@ -602,7 +604,6 @@ export const UserProfileSettings: React.FC = () => {
         </form>
       </div>
 
-      {currentUser.role !== 'admin' && <ContractIdentitySettings tenant={currentUser.role === 'tenant'} />}
     </div>
   );
 };

@@ -6,10 +6,12 @@ import type { ContractIdentity } from '../Common/ContractIdentitySettings';
 
 type Field = [key: string, label: string, type?: 'date' | 'number', optional?: boolean];
 const equipment = ['Chìa khóa', 'Máy lạnh', 'Quạt', 'Giường', 'Tủ quần áo', 'Bóng đèn', 'Thiết bị vệ sinh', 'Thiết bị khác'];
+const landlordFields = [
+  ['landlordBirth', 'Ngày sinh'], ['landlordIdDate', 'Ngày cấp CCCD'],
+  ['landlordIdPlace', 'Nơi cấp CCCD'], ['landlordAddress', 'Địa chỉ thường trú'],
+];
 const sections: [string, Field[]][] = [
-  ['Hồ sơ hai bên', [
-    ['landlordBirth', 'Ngày sinh chủ trọ', 'date'], ['landlordIdDate', 'Ngày cấp CCCD chủ trọ', 'date'],
-    ['landlordIdPlace', 'Nơi cấp CCCD chủ trọ'], ['landlordAddress', 'Thường trú của chủ trọ'],
+  ['Hồ sơ khách thuê', [
     ['tenantBirth', 'Ngày sinh khách thuê', 'date'], ['tenantIdDate', 'Ngày cấp CCCD khách thuê', 'date'],
     ['tenantIdPlace', 'Nơi cấp CCCD khách thuê'], ['tenantAddress', 'Thường trú của khách thuê'], ['occupation', 'Nghề nghiệp', undefined, true],
   ]],
@@ -32,11 +34,12 @@ const sections: [string, Field[]][] = [
   ]],
 ];
 
-export function ContractConfirmation({ contract, settings, onClose, onConfirm }: {
+export function ContractConfirmation({ contract, settings, onClose, onConfirm, onOpenProfile }: {
   contract: Contract;
   settings: LandlordSettings;
   onClose: () => void;
   onConfirm: (contract: Contract) => Promise<void>;
+  onOpenProfile: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
@@ -58,6 +61,7 @@ export function ContractConfirmation({ contract, settings, onClose, onConfirm }:
 
   const defaults = { ...prefill, ...contract.agreementDetails, startDate: contract.startDate, endDate: contract.endDate,
     signedAt: contract.signedAt, monthlyRent: contract.monthlyRent, depositAmount: contract.depositAmount } as Record<string, string | number>;
+  const ownerReady = landlordFields.every(([key]) => prefill?.[key]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,7 +98,17 @@ export function ContractConfirmation({ contract, settings, onClose, onConfirm }:
           <span>Dịch vụ <strong>{agreementMoney(settings.serviceFee)}</strong></span>
         </div>
         {!prefill && <p role="status" className="text-sm">Đang lấy dữ liệu hồ sơ và phòng…</p>}
-        {prefillFailed && <p role="status" className="text-sm">Chưa lấy được dữ liệu điền sẵn. Bạn có thể điền trực tiếp.</p>}
+        {prefillFailed && <p role="status" className="text-sm">Chưa lấy được hồ sơ. Hãy đóng và mở lại hợp đồng.</p>}
+        {prefill && !prefillFailed && <section className="space-y-2 rounded-xl border border-emerald-900/15 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">Bên A · Chủ trọ</h3>
+            <button type="button" onClick={onOpenProfile} disabled={saving} className="min-h-11 px-2 text-sm font-semibold text-emerald-800 underline">Sửa hồ sơ</button>
+          </div>
+          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+            {landlordFields.map(([key, label]) => <div key={key}><dt className="text-slate-600">{label}</dt><dd className="font-medium">{String(prefill[key] || 'Chưa bổ sung').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')}</dd></div>)}
+          </dl>
+          {!ownerReady && <p className="text-sm text-amber-900">Hoàn tất hồ sơ chủ trọ trước khi xác nhận.</p>}
+        </section>}
         {prefill && sections.map(([title, fields]) => (
           <details key={title} className="rounded-xl border border-emerald-900/15 p-3">
             <summary className="cursor-pointer py-2 font-semibold">{title}</summary>
@@ -103,6 +117,7 @@ export function ContractConfirmation({ contract, settings, onClose, onConfirm }:
                 <label key={key} className="grid content-start gap-1 text-sm font-medium">
                   {label}{optional ? ' (tùy chọn)' : ''}
                   <input name={key} type={type} defaultValue={defaults[key]} required={!optional} maxLength={500}
+                    readOnly={title === 'Hồ sơ khách thuê' && Boolean(prefill[key])}
                     min={type === 'number' ? (key.startsWith('payment') || key === 'occupants' || key === 'capacity' ? 1 : 0) : undefined}
                     max={type === 'number' && key.startsWith('payment') ? 31 : undefined}
                     step={key === 'electricity' || key === 'water' ? 'any' : undefined}
@@ -115,7 +130,7 @@ export function ContractConfirmation({ contract, settings, onClose, onConfirm }:
         {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" disabled={saving} onClick={onClose} className="min-h-11 rounded-lg border border-emerald-900/20 px-4">Hủy</button>
-          <button type="submit" disabled={saving || !prefill} className="min-h-11 rounded-lg bg-emerald-800 px-4 font-semibold text-white disabled:opacity-60">
+          <button type="submit" disabled={saving || !ownerReady} className="min-h-11 rounded-lg bg-emerald-800 px-4 font-semibold text-white disabled:opacity-60">
             {saving ? 'Đang xác nhận…' : 'Xác nhận hợp đồng'}
           </button>
         </div>

@@ -165,7 +165,7 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
     try {
       const changed = await accountRequest<boolean>('password-recovery', { email, idCard, newPassword, confirmPassword });
       if (!changed) {
-        setRecoveryError('Không xác minh được tài khoản. Kiểm tra email và số CCCD đã lưu.');
+        setRecoveryError('Không thể đặt lại mật khẩu. Kiểm tra email và số CCCD đã lưu hoặc liên hệ quản trị viên.');
         return;
       }
       form.reset();

@@ -28,6 +28,7 @@ import { LandlordIssues } from './components/RoleLandlord/LandlordIssues';
 import { AdminDashboard } from './components/RoleAdmin/AdminDashboard';
 import { AuthPage } from './components/Auth/AuthPage';
 import { UserProfileSettings } from './components/Common/UserProfileSettings';
+import { accountRequest } from './lib/accountSession';
 import { PublicClusterFeed, type ViewingRoom } from './components/Auth/PublicClusterFeed';
 import { AppointmentList, LandlordApprovals, ViewingForm } from './components/RentalAppointments';
 import { rentalRpc } from './lib/rentalViewings';
@@ -43,6 +44,18 @@ function getPendingViewing(): ViewingRoom | null {
 const MainApp: React.FC = () => {
   const { currentUser, settings, isAuthenticated } = useRental();
   const [activeTab, setActiveTab] = useState<string>('dashboard');
+  React.useEffect(() => {
+    if (!isAuthenticated || currentUser.role === 'admin' || !currentUser.id) return;
+    const key = `wldt-contract-profile-prompt:${currentUser.id}`;
+    if (sessionStorage.getItem(key)) return;
+    let active = true;
+    void accountRequest<{ complete: boolean }>('contract-identity-status').then(({ complete }) => {
+      if (!active) return;
+      sessionStorage.setItem(key, '1');
+      if (!complete) setActiveTab((tab) => tab === 'dashboard' ? 'profile' : tab);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [isAuthenticated, currentUser.id, currentUser.role]);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isNotifDrawerOpen, setIsNotifDrawerOpen] = useState(false);
   const [viewing, setViewing] = useState<ViewingRoom | null>(getPendingViewing);
@@ -133,7 +146,7 @@ const MainApp: React.FC = () => {
         case 'rooms':
           return <LandlordRooms />;
         case 'tenants':
-          return <LandlordTenants />;
+          return <LandlordTenants onOpenProfile={() => { setActiveTab('profile'); window.scrollTo(0, 0); }} />;
         case 'pricing':
           return <LandlordPricing />;
         case 'invoices':

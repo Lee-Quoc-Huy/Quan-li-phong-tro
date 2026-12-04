@@ -24,7 +24,7 @@ import {
   Trash2
 } from 'lucide-react';
 
-export const LandlordTenants: React.FC = () => {
+export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpenProfile }) => {
   const { 
     users, 
     rooms, 
@@ -582,7 +582,7 @@ export const LandlordTenants: React.FC = () => {
             settings={settings.landlordId === viewContract.landlordId ? settings : undefined} />
         </dialog>
       )}
-      {editContract && <ContractConfirmation contract={editContract} settings={settings} onClose={() => setEditContract(null)}
+      {editContract && <ContractConfirmation contract={editContract} settings={settings} onClose={() => setEditContract(null)} onOpenProfile={onOpenProfile}
         onConfirm={async (draft) => {
           await confirmContract(draft);
           setEditContract(null);

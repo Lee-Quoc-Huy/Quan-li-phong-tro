@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { accountRequest } from '../../lib/accountSession';
+import { ContractIdentityPhotos } from './ContractIdentityPhotos';
 
 export type ContractIdentity = Partial<Record<'birth' | 'idDate' | 'idPlace' | 'address' | 'occupation', string>>;
 
@@ -7,10 +8,13 @@ export function ContractIdentitySettings({ tenant }: { tenant: boolean }) {
   const [data, setData] = useState<ContractIdentity | null>(null);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+  const [photosEnabled, setPhotosEnabled] = useState(false);
   useEffect(() => {
     let active = true;
     void accountRequest<ContractIdentity>('contract-identity').then((value) => { if (active) setData(value); })
       .catch(() => { if (active) setMessage('Chưa tải được hồ sơ hợp đồng. Hãy tải lại trang để thử lại.'); });
+    void accountRequest<{ photosEnabled: boolean }>('contract-identity-status')
+      .then((value) => { if (active) setPhotosEnabled(value.photosEnabled); }).catch(() => {});
     return () => { active = false; };
   }, []);
   const fields = [
@@ -20,7 +24,7 @@ export function ContractIdentitySettings({ tenant }: { tenant: boolean }) {
   ] as { key: keyof ContractIdentity; label: string; type: string }[];
   return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5" aria-labelledby="contract-identity-heading">
     <h2 id="contract-identity-heading" className="font-bold text-emerald-950">Hồ sơ dùng cho hợp đồng</h2>
-    <p className="text-sm text-slate-600">Lưu để tự điền khi lập hợp đồng. Chủ trọ được xem thông tin của khách khi có hợp đồng nháp với khách đó.</p>
+    <p className="text-sm text-slate-600">Điền một lần để dùng lại khi lập hợp đồng. Tên, số điện thoại và số CCCD lấy từ phần thông tin cá nhân.</p>
     {data && <form className="space-y-3" onSubmit={async (event) => {
       event.preventDefault();
       const values = Object.fromEntries(new FormData(event.currentTarget));
@@ -42,5 +46,6 @@ export function ContractIdentitySettings({ tenant }: { tenant: boolean }) {
       </button>
     </form>}
     {message && <p role="status" className="text-sm text-slate-700">{message}</p>}
+    <ContractIdentityPhotos enabled={photosEnabled} />
   </section>;
 }
