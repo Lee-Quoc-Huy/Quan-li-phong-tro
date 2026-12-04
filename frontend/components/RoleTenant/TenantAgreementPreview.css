@@ -1,0 +1,33 @@
+.tenant-agreement-paper {
+  overflow: auto;
+  background: #e7eee8;
+}
+
+.tenant-agreement-paper .lease-page-wrapper {
+  min-width: 0;
+  background: transparent;
+  padding: clamp(8px, 2vw, 18px);
+}
+
+.tenant-agreement-paper .lease-page-wrapper > section.lease-page {
+  width: min(100%, 820px);
+  min-width: 0;
+  margin-bottom: 12px;
+  padding: clamp(14px, 4vw, 56px) !important;
+  box-shadow: 0 2px 10px #173a2722;
+}
+
+.tenant-agreement-paper section.lease-page table {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.tenant-agreement-paper article {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .tenant-agreement-paper section.lease-page {
+    font-size: 11pt !important;
+  }
+}

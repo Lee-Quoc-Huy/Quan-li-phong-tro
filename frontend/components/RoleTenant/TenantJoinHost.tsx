@@ -13,17 +13,20 @@ import {
 export const TenantJoinHost: React.FC = () => {
   const { currentUser, settings, currentHouseName, submitHostCode, joinRequests, rooms } = useRental();
   const [code, setCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const myPendingRequest = joinRequests.find(
     (r) => r.tenantId === currentUser.id && r.status === 'pending'
   );
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!code.trim()) return;
+    if (!code.trim() || submitting) return;
 
-    const res = submitHostCode(code, currentUser.id, undefined);
+    setSubmitting(true);
+    const res = await submitHostCode(code);
+    setSubmitting(false);
     setFeedback({
       type: res.success ? 'success' : 'error',
       message: res.message,
@@ -120,11 +123,12 @@ export const TenantJoinHost: React.FC = () => {
           </div>
 
           <div className="text-[11px] text-slate-500 italic bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-            * Sau khi gửi yêu cầu kết nối thành công, chủ trọ sẽ tiến hành duyệt yêu cầu và trực tiếp chỉ định, bàn giao phòng ở phù hợp cho bạn.
+            Khi gửi yêu cầu, bạn cho phép chủ trọ này dùng hồ sơ hợp đồng đã lưu để soạn hợp đồng cho bạn.
           </div>
 
           <button
             type="submit"
+            disabled={submitting}
             className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-2xs transition-all flex items-center justify-center gap-1.5"
           >
             <Send className="w-3.5 h-3.5" />

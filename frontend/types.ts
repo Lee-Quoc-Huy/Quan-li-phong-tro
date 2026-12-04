@@ -29,6 +29,9 @@ export interface Room {
   floor: number;
   areaM2: number;
   basePrice: number; // monthly rent (VNĐ)
+  rentalType?: string;
+  maxOccupants?: number;
+  parkingFee?: number;
   amenities: string[];
   status: 'available' | 'occupied' | 'maintenance';
   currentTenantId?: string;
@@ -67,6 +70,9 @@ export interface Contract {
   terms: string[];
   status: 'active' | 'pending' | 'expired' | 'terminated';
   signedAt: string;
+  agreementDetails?: Record<string, string>;
+  agreementRates?: Partial<Pick<LandlordSettings, 'electricityRate' | 'waterRate' | 'internetFee' | 'garbageFee' | 'serviceFee' | 'accountNumber' | 'accountName' | 'bankName' | 'houseAddress'>>;
+  agreementProperty?: { areaM2?: number; amenities: string[]; landlordPhone: string; landlordIdCard: string };
 }
 
 export interface Invoice {

@@ -45,6 +45,9 @@ function validPassword(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 200;
 }
 
+const validContractDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+  && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+
 function emailIdentifier(value: unknown) {
   const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AdminError(400, 'Nhập email hợp lệ.');
@@ -171,6 +174,207 @@ export function accountRouter() {
     if (!profile) throw new AdminError(401, 'Phiên đăng nhập đã hết hạn.');
     return { hash, profile };
   }
+
+  const contractFields = `SELECT h.*, h.ngay_bat_dau::text AS start_iso, h.ngay_ket_thuc::text AS end_iso, h.ma_chu_tro AS owner_id, r.so_phong
+    FROM public.hop_dong_thue h LEFT JOIN public.phong r ON r.ma_phong = h.ma_phong`;
+  const contractJson = (row: any) => ({
+    contractCode: `HĐ-${row.ma_hd}`, tenantName: 'Khách thuê', tenantPhone: '', tenantIdCard: '', landlordName: 'Chủ trọ',
+    roomNumber: row.so_phong || row.ma_phong, prepaidMonthsRemaining: 0, signedAt: '', terms: [], ...row.chi_tiet,
+    id: row.ma_hd, tenantId: row.ma_nguoi_thue, landlordId: row.owner_id, roomId: row.ma_phong,
+    startDate: row.start_iso, endDate: row.end_iso,
+    monthlyRent: Number(row.tien_thue_thang ?? 0), depositAmount: Number(row.tien_coc ?? 0), status: row.trang_thai,
+  });
+
+  router.get('/contracts', route(async (req, _res, db) => {
+    const { profile } = await requireSession(req, db);
+    const { rows } = await db.query(`${contractFields} WHERE ($2 = 'landlord' AND h.ma_chu_tro = $1)
+      OR ($2 = 'tenant' AND h.ma_nguoi_thue = $1 AND (h.trang_thai = 'active'
+        OR (h.trang_thai IN ('expired','terminated') AND nullif(h.chi_tiet->>'signedAt', '') IS NOT NULL)))
+      ORDER BY h.ngay_bat_dau DESC, h.ma_hd DESC`, [profile.id, profile.role]);
+    return { data: rows.map(contractJson) };
+  }));
+
+  router.get('/contract-identity', route(async (req, _res, db) => {
+    const { profile } = await requireSession(req, db);
+    if (!['tenant', 'landlord'].includes(profile.role)) throw new AdminError(403, 'Hồ sơ này chỉ dùng cho hai bên thuê trọ.');
+    const id = req.query.contractId;
+    const { rows: [self] } = await db.query('SELECT data FROM rental_private.contract_identity WHERE profile_id=$1', [profile.id]);
+    if (id === undefined) return { data: self?.data ?? {} };
+    if (profile.role !== 'landlord' || typeof id !== 'string') throw new AdminError(403, 'Bạn không có quyền xem hồ sơ này.');
+    const { rows: [draft] } = await db.query(`SELECT identity.data, r.chi_tiet AS room
+      FROM public.hop_dong_thue h LEFT JOIN public.phong r ON r.ma_phong=h.ma_phong AND r.ma_chu_tro=h.ma_chu_tro
+      LEFT JOIN rental_private.contract_identity_share shared ON shared.request_id = h.chi_tiet->>'requestId'
+        AND shared.tenant_id = h.ma_nguoi_thue AND shared.landlord_id = h.ma_chu_tro
+      LEFT JOIN rental_private.contract_identity identity ON identity.profile_id = shared.tenant_id
+      WHERE h.ma_hd=$1 AND h.ma_chu_tro=$2 AND h.trang_thai='pending'`, [id, profile.id]);
+    if (!draft) throw new AdminError(403, 'Bạn không có quyền xem hồ sơ này.');
+    return { data: { landlord: self?.data ?? {}, tenant: draft.data ?? {}, room: {
+      rentalType: draft.room?.rentalType, maxOccupants: draft.room?.maxOccupants, parkingFee: draft.room?.parkingFee,
+    } } };
+  }));
+
+  router.post('/contracts-join', route(async (req, _res, db) => {
+    const { profile } = await requireSession(req, db);
+    if (profile.role !== 'tenant') throw new AdminError(403, 'Chỉ khách thuê có thể gửi mã chủ trọ.');
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim().toUpperCase() : '';
+    if (!code || code.length > 20) throw new AdminError(400, 'Nhập mã chủ trọ hợp lệ.');
+    const { rows: owners } = await db.query("SELECT id, name FROM public.profiles WHERE role='landlord' AND status='active' AND upper(host_code)=$1 LIMIT 2", [code]);
+    if (owners.length !== 1) throw new AdminError(400, 'Không tìm thấy mã chủ trọ hợp lệ.');
+    const owner = owners[0];
+    const { rows: [tenant] } = await db.query('SELECT room_id, landlord_id FROM public.profiles WHERE id=$1 FOR UPDATE', [profile.id]);
+    if (tenant?.room_id || tenant?.landlord_id) throw new AdminError(409, 'Tài khoản đang liên kết với một phòng trọ.');
+    const { rows: [existing] } = await db.query(`SELECT r.chi_tiet FROM public.dang_ky r
+      JOIN rental_private.contract_identity_share s ON s.request_id=r.ma_dk AND s.tenant_id=r.ma_nt AND s.landlord_id=r.ma_chu_tro
+      WHERE r.ma_nt=$1 AND r.ma_chu_tro=$2 AND r.trang_thai='pending' LIMIT 1`, [profile.id, owner.id]);
+    if (existing) return { data: { request: existing.chi_tiet, landlordName: owner.name } };
+    const request = { id: `join_${randomUUID()}`, tenantId: profile.id, tenantName: profile.name, tenantPhone: profile.phone,
+      tenantIdCard: profile.idCard || '', tenantEmail: profile.email, hostCodeInput: code, landlordId: owner.id,
+      roomIdRequested: 'Chưa chọn phòng', status: 'pending', createdAt: new Date().toISOString() };
+    await db.query(`INSERT INTO public.dang_ky(ma_dk,ma_nt,ma_chu_tro,ngay_hen,trang_thai,chi_tiet)
+      VALUES ($1,$2,$3,current_date,'pending',$4)`, [request.id, profile.id, owner.id, request]);
+    await db.query('INSERT INTO rental_private.contract_identity_share VALUES ($1,$2,$3)', [request.id, profile.id, owner.id]);
+    return { data: { request, landlordName: owner.name } };
+  }));
+
+  router.post('/contract-identity', route(async (req, _res, db) => {
+    const { profile } = await requireSession(req, db);
+    if (!['tenant', 'landlord'].includes(profile.role)) throw new AdminError(403, 'Hồ sơ này chỉ dùng cho hai bên thuê trọ.');
+    const patch = req.body ?? {};
+    const keys = profile.role === 'tenant' ? ['birth','idDate','idPlace','address','occupation'] : ['birth','idDate','idPlace','address'];
+    if (keys.some((key) => typeof patch[key] !== 'string' || patch[key].length > 250)
+      || ['birth','idDate'].some((key) => patch[key] !== '' && !validContractDate(patch[key]))) {
+      throw new AdminError(400, 'Kiểm tra thông tin hồ sơ dùng cho hợp đồng.');
+    }
+    const data = Object.fromEntries(keys.map((key) => [key, patch[key].trim()]));
+    await db.query(`INSERT INTO rental_private.contract_identity(profile_id,data) VALUES($1,$2)
+      ON CONFLICT(profile_id) DO UPDATE SET data=excluded.data`, [profile.id, data]);
+    return { data };
+  }));
+
+  router.post('/contracts/:action', route(async (req, _res, db) => {
+    const { profile } = await requireSession(req, db);
+    const { action } = req.params;
+    const input = req.body ?? {};
+    const id = input.id;
+    if (typeof id !== 'string' || !/^[\w-]{1,50}$/.test(id)) throw new AdminError(400, 'Mã hợp đồng không hợp lệ.');
+    const { rows: [previous] } = await db.query(`${contractFields} WHERE h.ma_hd = $1 FOR UPDATE OF h`, [id]);
+    const owns = profile.role === 'landlord' && previous?.owner_id === profile.id;
+    if (action === 'prepay') {
+      if (!previous || previous.trang_thai !== 'active' || !(owns || (profile.role === 'tenant' && previous.ma_nguoi_thue === profile.id))) {
+        throw new AdminError(403, 'Bạn không có quyền cập nhật hợp đồng này.');
+      }
+      const { rows: [invoice] } = await db.query(`SELECT chi_tiet FROM public.hoa_don
+        WHERE ma_hdon=$1 AND ma_hd=$2 AND trang_thai IN ('paid','verified_by_host')`, [input.invoiceId, id]);
+      if (!invoice) throw new AdminError(409, 'Chưa tìm thấy hóa đơn trả trước của hợp đồng này.');
+      const months = invoice.chi_tiet?.prepaidMonthsPaidCount;
+      if (!Number.isInteger(months) || months < 1 || months > 24) throw new AdminError(400, 'Số tháng trả trước không hợp lệ.');
+      const contract = contractJson(previous);
+      const applied = Array.isArray(previous.chi_tiet?.prepaidInvoiceIds) ? previous.chi_tiet.prepaidInvoiceIds : [];
+      if (applied.includes(input.invoiceId)) return { data: contract };
+      const updated = { ...contract, prepaidMonthsRemaining: Number(contract.prepaidMonthsRemaining || 0) + months - 1,
+        prepaidInvoiceIds: [...applied, input.invoiceId],
+        prepaidUntil: new Date(Date.now() + months * 30 * 86400000).toISOString().slice(0, 10) };
+      await db.query('UPDATE public.hop_dong_thue SET chi_tiet = $2 WHERE ma_hd = $1', [id, updated]);
+      return { data: updated };
+    }
+    if (profile.role !== 'landlord' || (previous && !owns) || (!previous && action !== 'draft')) {
+      throw new AdminError(403, 'Bạn không có quyền cập nhật hợp đồng này.');
+    }
+    if (action === 'delete' || action === 'terminate') {
+      if (action === 'delete') await db.query('DELETE FROM public.hop_dong_thue WHERE ma_hd = $1', [id]);
+      else await db.query("UPDATE public.hop_dong_thue SET trang_thai = 'terminated' WHERE ma_hd = $1", [id]);
+      return { data: null };
+    }
+    if (!['draft', 'confirm'].includes(action)) throw new AdminError(404, 'Thao tác hợp đồng không tồn tại.');
+    if (previous && previous.trang_thai !== 'pending') throw new AdminError(409, 'Hợp đồng đã xác nhận hoặc kết thúc.');
+    const tenantId = previous?.ma_nguoi_thue ?? input.tenantId;
+    if (action === 'draft' && input.requestId) {
+      if (previous?.chi_tiet?.requestId === input.requestId) return { data: contractJson(previous) };
+      if (previous) throw new AdminError(409, 'Mã hợp đồng đã được sử dụng.');
+      const { rows: [request] } = await db.query(`SELECT chi_tiet FROM public.dang_ky WHERE ma_dk = $1 AND ma_nt = $2
+        AND (ma_chu_tro = $3 OR (ma_chu_tro IS NULL AND chi_tiet->>'landlordId' = $3)) AND trang_thai = 'pending' FOR UPDATE`, [input.requestId, tenantId, profile.id]);
+      const { rows: [person] } = await db.query("SELECT name, phone, room_id, landlord_id FROM public.profiles WHERE id = $1 AND role = 'tenant' AND status = 'active' FOR UPDATE", [tenantId]);
+      if (!request || !person || (person.room_id && person.room_id !== input.roomId)
+        || (person.landlord_id && person.landlord_id !== profile.id)) throw new AdminError(409, 'Yêu cầu hoặc hồ sơ khách thuê không còn hợp lệ.');
+      const { rows: [existingRoom] } = await db.query('SELECT * FROM public.phong WHERE ma_phong = $1 AND ma_chu_tro = $2 FOR UPDATE', [input.roomId, profile.id]);
+      const newRoom = input.newRoom;
+      if (!existingRoom && (!newRoom || typeof newRoom.roomNumber !== 'string' || !newRoom.roomNumber.trim() || newRoom.roomNumber.length > 50
+        || !/^room_\d+$/.test(input.roomId))) throw new AdminError(409, 'Hãy chọn một phòng thuộc dãy trọ của bạn.');
+      if (existingRoom && existingRoom.trang_thai !== 'available'
+        && existingRoom.chi_tiet?.currentTenantId !== tenantId) throw new AdminError(409, 'Phòng này hiện không còn trống.');
+      const occupied = { ...existingRoom?.chi_tiet, landlordId: profile.id, currentTenantId: tenantId,
+        currentTenantName: person.name, currentTenantPhone: person.phone, status: 'occupied' };
+      if (existingRoom) await db.query("UPDATE public.phong SET trang_thai='occupied', chi_tiet=$2 WHERE ma_phong=$1", [input.roomId, occupied]);
+      else await db.query(`INSERT INTO public.phong(ma_phong,ma_chu_tro,ma_khu,so_phong,dien_tich,gia_thue,trang_thai,chi_tiet)
+        VALUES ($1,$2,(SELECT ma_khu FROM public.khu_tro WHERE ma_khu=$3 AND ma_chu_tro=$2),$4,25,$5,'occupied',$6)`,
+        [input.roomId, profile.id, `khu_${profile.id}`, newRoom.roomNumber.trim(), input.monthlyRent,
+          { ...occupied, id: input.roomId, roomNumber: newRoom.roomNumber.trim(), floor: 1, areaM2: 25, amenities: [], electricityMeterStart: 0, waterMeterStart: 0, securityStatus: 'secure' }]);
+      await db.query('UPDATE public.profiles SET room_id=$2, landlord_id=$3 WHERE id=$1', [tenantId, input.roomId, profile.id]);
+      await db.query('UPDATE public.nguoi_thue SET ma_phong=$2, ma_chu_tro=$3 WHERE ma_nt=$1', [tenantId, input.roomId, profile.id]);
+      await db.query("UPDATE public.dang_ky SET ma_phong=$2,trang_thai='accepted',chi_tiet=$3 WHERE ma_dk=$1",
+        [input.requestId, input.roomId, { ...request.chi_tiet, status: 'accepted', roomIdRequested: input.roomId }]);
+    }
+    const { rows: [room] } = await db.query(`SELECT ma_phong, ma_khu, so_phong, dien_tich, chi_tiet
+      FROM public.phong WHERE ma_phong = $1 AND ma_chu_tro = $2 FOR UPDATE`, [previous?.ma_phong ?? input.roomId, profile.id]);
+    const { rows: [tenant] } = await db.query("SELECT id, name, phone, id_card FROM public.profiles WHERE id = $1 AND role = 'tenant'", [tenantId]);
+    if (!room || !tenant || room.chi_tiet?.currentTenantId !== tenant.id) throw new AdminError(409, 'Phòng chưa được gán cho khách thuê này.');
+    if (!previous && (await db.query("SELECT 1 FROM public.hop_dong_thue WHERE ma_phong = $1 AND trang_thai IN ('pending','active')", [room.ma_phong])).rowCount) {
+      throw new AdminError(409, 'Phòng đã có hợp đồng đang xử lý.');
+    }
+    const { startDate, endDate, monthlyRent, depositAmount } = input;
+    const validAmount = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= 9999999999999;
+    if (!validContractDate(startDate) || !validContractDate(endDate) || endDate <= startDate || !validAmount(monthlyRent) || !validAmount(depositAmount)) {
+      throw new AdminError(400, 'Kiểm tra giá thuê, tiền cọc và thời hạn thuê.');
+    }
+    const status = action === 'confirm' ? 'active' : 'pending';
+    const contract = { id, contractCode: previous?.chi_tiet?.contractCode || `HĐ-${startDate.slice(0, 4)}/${room.so_phong}/${id.slice(-6)}`,
+      tenantId, tenantName: tenant.name, tenantPhone: tenant.phone, tenantIdCard: tenant.id_card || '',
+      landlordId: profile.id, landlordName: profile.name, roomId: room.ma_phong, roomNumber: room.so_phong,
+      startDate, endDate, monthlyRent, depositAmount, signedAt: '', prepaidMonthsRemaining: 0, terms: [], status,
+    };
+    if (input.requestId) Object.assign(contract, { requestId: input.requestId });
+    if (action === 'confirm') {
+      const { agreementDetails: details, signedAt } = input;
+      const required = ['landlordBirth','landlordIdDate','landlordIdPlace','landlordAddress','tenantBirth','tenantIdDate','tenantIdPlace','tenantAddress',
+        'roomType','capacity','occupants','paymentStart','paymentEnd','effectiveDate','handoverDate','electricity','water','condition'];
+      const allowed = new Set([...required, 'occupation','companionName','companionId','companionRelation','companionName2','companionId2','companionRelation2','companionName3','companionId3','companionRelation3','parking','grace','lateInterest','notice','rules','notes',
+        ...Array.from({ length: 8 }, (_, n) => [`quantity${n}`, `condition${n}`]).flat()]);
+      if (!details || typeof details !== 'object' || Array.isArray(details) || required.some((key) => !details[key]?.trim?.())
+        || Object.entries(details).some(([key, value]) => !allowed.has(key) || typeof value !== 'string' || value.length > 500)
+        || ![signedAt, details.landlordBirth, details.landlordIdDate, details.tenantBirth, details.tenantIdDate, details.effectiveDate, details.handoverDate].every(validContractDate)
+        || !tenant.id_card || !profile.idCard || !tenant.phone || !profile.phone) {
+        throw new AdminError(400, 'Bổ sung đầy đủ CCCD, số điện thoại và các mục bắt buộc của hợp đồng.');
+      }
+      const nonnegative = (key: string) => /^\d+(\.\d+)?$/.test(details[key]) && Number.isFinite(Number(details[key]));
+      const integer = (key: string) => /^\d+$/.test(details[key]);
+      if (!['capacity','occupants','paymentStart','paymentEnd'].every(integer) || Number(details.occupants) < 1
+        || Number(details.occupants) > Number(details.capacity) || Number(details.paymentStart) < 1 || Number(details.paymentEnd) > 31
+        || Number(details.paymentStart) > Number(details.paymentEnd) || !['electricity','water'].every(nonnegative)
+        || (details.parking && !integer('parking'))) throw new AdminError(400, 'Kiểm tra số người, kỳ thanh toán và chỉ số bàn giao.');
+      const { rows: [source] } = await db.query(`SELECT cfg.data, coalesce(k.dia_chi, p.house_address) AS address
+        FROM public.profiles p LEFT JOIN public.cai_dat_he_thong cfg ON cfg.id = p.id
+        LEFT JOIN public.khu_tro k ON k.ma_khu = $2 AND k.ma_chu_tro = p.id WHERE p.id = $1`, [profile.id, room.ma_khu || `khu_${profile.id}`]);
+      const cfg = source?.data ?? {};
+      const rateKeys = ['houseAddress','electricityRate','waterRate','internetFee','garbageFee','serviceFee','accountNumber','accountName','bankName'];
+      const agreementRates = Object.fromEntries(rateKeys.map((key) => [key, cfg[key]]));
+      agreementRates.houseAddress = source?.address || cfg.houseAddress;
+      if (!agreementRates.houseAddress || !['electricityRate','waterRate'].every((key) => validAmount(agreementRates[key]))) {
+        throw new AdminError(400, 'Cập nhật địa chỉ dãy trọ và đơn giá điện nước trước khi xác nhận.');
+      }
+      Object.assign(contract, { signedAt, agreementRates, agreementDetails: details, agreementProperty: {
+        areaM2: Number(room.dien_tich), amenities: Array.isArray(room.chi_tiet?.amenities) ? room.chi_tiet.amenities : [],
+        landlordPhone: profile.phone, landlordIdCard: profile.idCard,
+      } });
+    }
+    const saved = await db.query(`INSERT INTO public.hop_dong_thue (ma_hd,ma_phong,ma_nguoi_thue,ma_chu_tro,ngay_bat_dau,ngay_ket_thuc,tien_coc,tien_thue_thang,trang_thai,chi_tiet)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (ma_hd) DO UPDATE SET
+      ngay_bat_dau=excluded.ngay_bat_dau,ngay_ket_thuc=excluded.ngay_ket_thuc,tien_coc=excluded.tien_coc,
+      tien_thue_thang=excluded.tien_thue_thang,trang_thai=excluded.trang_thai,chi_tiet=excluded.chi_tiet
+      WHERE $11::boolean AND public.hop_dong_thue.ma_chu_tro = excluded.ma_chu_tro AND public.hop_dong_thue.trang_thai = 'pending'`,
+      [id, room.ma_phong, tenantId, profile.id, startDate, endDate, depositAmount, monthlyRent, status, contract, Boolean(previous)]);
+    if (!saved.rowCount) throw new AdminError(409, 'Hợp đồng đã được cập nhật. Hãy tải lại trang.');
+    return { data: contract };
+  }));
 
   router.post('/login', route(async (req, res, db) => {
     const email = emailIdentifier(req.body?.email);

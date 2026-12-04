@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ContractIdentitySettings } from './ContractIdentitySettings';
 import { useRental } from '../../context/RentalContext';
 import { 
   User as UserIcon, 
@@ -594,6 +595,7 @@ export const UserProfileSettings: React.FC = () => {
         </form>
       </div>
 
+      {currentUser.role !== 'admin' && <ContractIdentitySettings tenant={currentUser.role === 'tenant'} />}
     </div>
   );
 };

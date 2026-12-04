@@ -3,7 +3,6 @@ import {
   User,
   UserRole,
   Room,
-  Contract,
   Invoice,
   IssueTicket,
   AppNotification,
@@ -472,94 +471,6 @@ export async function fetchRoomsFromSupabase(): Promise<Room[] | null> {
 
 /**
  * Đồng bộ hợp đồng (hop_dong_thue) lên Supabase SQL
- */
-export async function saveContractToSupabase(contract: Contract): Promise<boolean> {
-  if (!supabase || !contract?.id || missingTablesCache.has('hop_dong_thue')) return false;
-  try {
-    return await upsertWithColumnFallback(
-      'hop_dong_thue',
-      {
-        ma_hd: contract.id,
-        ma_phong: contract.roomId,
-        ma_nguoi_thue: contract.tenantId,
-        ma_chu_tro: contract.landlordId,
-        ngay_bat_dau: toIsoDate(contract.startDate),
-        ngay_ket_thuc: toIsoDate(contract.endDate),
-        tien_coc: contract.depositAmount || 0,
-        tien_thue_thang: contract.monthlyRent || 0,
-        trang_thai: contract.status || 'active',
-        chi_tiet: contract,
-      },
-      {
-        ma_hd: contract.id,
-        ma_phong: contract.roomId,
-        ma_nguoi_thue: contract.tenantId,
-        ngay_bat_dau: toIsoDate(contract.startDate),
-        ngay_ket_thuc: toIsoDate(contract.endDate),
-        tien_coc: contract.depositAmount || 0,
-        tien_thue_thang: contract.monthlyRent || 0,
-        trang_thai: contract.status || 'active',
-      },
-      'ma_hd',
-      'Lỗi lưu hop_dong_thue vào Supabase'
-    );
-  } catch (err) {
-    console.error('Lỗi lưu hợp đồng vào Supabase:', err);
-    return false;
-  }
-}
-
-export async function deleteContractFromSupabase(contractId: string): Promise<void> {
-  if (!supabase || !contractId || missingTablesCache.has('hop_dong_thue')) return;
-  try {
-    const { error } = await supabase.from('hop_dong_thue').delete().eq('ma_hd', contractId);
-    if (error) handleSupabaseError('hop_dong_thue', 'Lỗi xóa hop_dong_thue trên Supabase', error);
-  } catch (err) {
-    console.error('Lỗi deleteContractFromSupabase:', err);
-  }
-}
-
-export async function fetchContractsFromSupabase(): Promise<Contract[] | null> {
-  if (!supabase || missingTablesCache.has('hop_dong_thue')) return null;
-  try {
-    const { data, error } = await supabase.from('hop_dong_thue').select('*');
-    if (error || !data) {
-      if (error) handleSupabaseError('hop_dong_thue', 'Lỗi tải hop_dong_thue từ Supabase', error);
-      return null;
-    }
-    return data.map((row) => {
-      if (row.chi_tiet && typeof row.chi_tiet === 'object') {
-        return { ...(row.chi_tiet as Contract), id: row.ma_hd };
-      }
-      return {
-        id: row.ma_hd,
-        contractCode: `HĐ-${row.ma_hd}`,
-        tenantId: row.ma_nguoi_thue || '',
-        tenantName: 'Khách thuê',
-        tenantPhone: '',
-        tenantIdCard: '',
-        landlordId: row.ma_chu_tro || '',
-        landlordName: 'Chủ trọ',
-        roomId: row.ma_phong || '',
-        roomNumber: row.ma_phong || '',
-        startDate: row.ngay_bat_dau,
-        endDate: row.ngay_ket_thuc,
-        depositAmount: Number(row.tien_coc ?? 0),
-        monthlyRent: Number(row.tien_thue_thang ?? 0),
-        prepaidMonthsRemaining: 0,
-        terms: [],
-        status: (row.trang_thai || 'active') as Contract['status'],
-        signedAt: row.ngay_bat_dau,
-      };
-    });
-  } catch (err) {
-    console.error('Lỗi fetchContractsFromSupabase:', err);
-    return null;
-  }
-}
-
-/**
- * Đồng bộ hóa đơn (hoa_don) lên Supabase SQL
  */
 export async function saveInvoiceToSupabase(invoice: Invoice, contractId?: string): Promise<boolean> {
   if (!supabase || !invoice?.id || missingTablesCache.has('hoa_don')) return false;

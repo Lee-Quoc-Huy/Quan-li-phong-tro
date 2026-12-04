@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useRental } from '../../context/RentalContext';
 import { Contract } from '../../types';
+import { ContractConfirmation } from './ContractConfirmation';
 import { 
   Users, 
   Check, 
@@ -35,9 +36,8 @@ export const LandlordTenants: React.FC = () => {
     rejectJoinRequest, 
     checkoutTenant, 
     contracts,
-    updateContract,
+    confirmContract,
     deleteContract,
-    createContractCustom,
     settings,
     currentUser,
     syncAllTenantsToGoogleSheet
@@ -48,6 +48,7 @@ export const LandlordTenants: React.FC = () => {
   const [customRoomInputs, setCustomRoomInputs] = useState<{ [reqId: string]: string }>({});
   const [isSyncing, setIsSyncing] = useState(false);
   const [feedback, setFeedback] = useState<{ success: boolean; message: string } | null>(null);
+  const [approving, setApproving] = useState(false);
 
   // Modals state
   const [viewContract, setViewContract] = useState<Contract | null>(null);
@@ -69,31 +70,6 @@ export const LandlordTenants: React.FC = () => {
       message: res.message,
     });
     setTimeout(() => setFeedback(null), 5000);
-  };
-
-  const handleSaveEditedContract = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editContract) return;
-
-    updateContract(editContract.id, {
-      landlordName: editContract.landlordName,
-      tenantName: editContract.tenantName,
-      tenantPhone: editContract.tenantPhone,
-      tenantIdCard: editContract.tenantIdCard,
-      roomNumber: editContract.roomNumber,
-      monthlyRent: Number(editContract.monthlyRent),
-      depositAmount: Number(editContract.depositAmount),
-      startDate: editContract.startDate,
-      endDate: editContract.endDate,
-      terms: editContract.terms,
-    });
-
-    setFeedback({
-      success: true,
-      message: `Đã cập nhật thông tin Hợp đồng ${editContract.contractCode} thành công!`,
-    });
-    setEditContract(null);
-    setTimeout(() => setFeedback(null), 4000);
   };
 
   return (
@@ -212,7 +188,7 @@ export const LandlordTenants: React.FC = () => {
             <div className="divide-y divide-slate-100">
               {activeTenants.map((t) => {
                 const room = rooms.find((r) => r.id === t.roomId);
-                const contract = contracts.find((c) => c.roomId === t.roomId && c.status === 'active');
+                const contract = contracts.find((c) => c.tenantId === t.id && c.roomId === t.roomId && (c.status === 'active' || c.status === 'pending'));
 
                 return (
                   <div
@@ -253,7 +229,7 @@ export const LandlordTenants: React.FC = () => {
                             <span>Xem Hợp Đồng</span>
                           </button>
 
-                          <button
+                          {contract.status === 'pending' && <button
                             onClick={() => setEditContract({
                               ...contract,
                               landlordName: contract.landlordName || defaultLandlordName
@@ -262,13 +238,13 @@ export const LandlordTenants: React.FC = () => {
                             title="Chỉnh sửa thông tin chủ trọ / điều khoản hợp đồng"
                           >
                             <Edit3 className="w-3.5 h-3.5 text-amber-600" />
-                            <span>Sửa HĐ</span>
-                          </button>
+                            <span>Bổ sung và xác nhận</span>
+                          </button>}
 
                           <button
                             onClick={() => {
                               if (window.confirm(`Xác nhận xóa hợp đồng [${contract.contractCode}] của ${contract.tenantName}?`)) {
-                                deleteContract(contract.id);
+                                void deleteContract(contract.id).catch((error) => setFeedback({ success: false, message: error.message }));
                               }
                             }}
                             className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-semibold transition-colors flex items-center gap-1.5 text-xs"
@@ -285,7 +261,7 @@ export const LandlordTenants: React.FC = () => {
                       <button
                         onClick={() => {
                           if (window.confirm(`Xác nhận trả phòng cho khách ${t.name}? Dữ liệu khách cũng sẽ được tự động xóa khỏi Google Sheet.`)) {
-                            checkoutTenant(t.id);
+                            void checkoutTenant(t.id).catch((error) => setFeedback({ success: false, message: error.message }));
                           }
                         }}
                         className="px-3 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200 font-semibold transition-colors flex items-center gap-1"
@@ -313,7 +289,7 @@ export const LandlordTenants: React.FC = () => {
               <span>Yêu cầu gia nhập chờ duyệt ({pendingRequests.length})</span>
             </div>
             <span className="text-amber-800 font-medium hidden sm:inline-block">
-              Duyệt sẽ tự động gán phòng, khởi tạo Hợp đồng điện tử và đồng bộ Google Sheet
+              Duyệt để gán phòng và tạo hợp đồng nháp. Khách thuê thấy hợp đồng sau khi bạn xác nhận.
             </span>
           </div>
 
@@ -363,7 +339,8 @@ export const LandlordTenants: React.FC = () => {
                 const isTargetOccupied = targetRoomObj?.status === 'occupied';
                 const occupantName = targetRoomObj?.currentTenantName;
 
-                const handleApprove = () => {
+                const handleApprove = async () => {
+                  if (approving) return;
                   if (isTargetOccupied) {
                     alert(`Phòng này đã có người thuê (${occupantName || 'Khách thuê'}). Không thể cho thuê phòng đã có người!`);
                     return;
@@ -378,12 +355,14 @@ export const LandlordTenants: React.FC = () => {
                     }
                     finalRoomTarget = typed;
                   }
-                  approveJoinRequest(req.id, finalRoomTarget);
-                  setFeedback({
-                    success: true,
-                    message: `Đã phê duyệt nhận phòng & tự động khởi tạo Hợp đồng điện tử cho ${req.tenantName}!`,
-                  });
-                  setTimeout(() => setFeedback(null), 5000);
+                  setApproving(true);
+                  try {
+                    await approveJoinRequest(req.id, finalRoomTarget);
+                    setFeedback({ success: true, message: `Đã gán phòng cho ${req.tenantName} và tạo hợp đồng nháp.` });
+                    setActiveTab('contracts');
+                  } catch (error) {
+                    setFeedback({ success: false, message: error instanceof Error ? error.message : 'Chưa thể gán phòng.' });
+                  } finally { setApproving(false); }
                 };
 
                 return (
@@ -485,7 +464,7 @@ export const LandlordTenants: React.FC = () => {
                     <div className="flex gap-2.5 pt-1">
                       <button
                         onClick={handleApprove}
-                        disabled={isTargetOccupied || (isCustomSelected && !customRoomInputs[req.id]?.trim())}
+                        disabled={approving || isTargetOccupied || (isCustomSelected && !customRoomInputs[req.id]?.trim())}
                         className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs transition-all"
                       >
                         <Check className="w-4 h-4" />
@@ -537,7 +516,7 @@ export const LandlordTenants: React.FC = () => {
                       <div className="text-slate-500 text-[11px] mt-0.5">Phòng {c.roomNumber}</div>
                     </div>
                     <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                      {c.status === 'active' ? 'Đang hiệu lực' : 'Đã kết thúc'}
+                      {c.status === 'active' ? 'Đã xác nhận' : c.status === 'pending' ? 'Bản nháp' : 'Đã kết thúc'}
                     </span>
                   </div>
 
@@ -556,19 +535,19 @@ export const LandlordTenants: React.FC = () => {
                     >
                       <Eye className="w-3.5 h-3.5 text-teal-600" /> Xem HĐ
                     </button>
-                    <button
+                    {c.status === 'pending' && <button
                       onClick={() => setEditContract({
                         ...c,
                         landlordName: c.landlordName || defaultLandlordName
                       })}
                       className="flex-1 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 text-amber-800 font-semibold text-xs flex items-center justify-center gap-1"
                     >
-                      <Edit3 className="w-3.5 h-3.5 text-amber-600" /> Sửa HĐ
-                    </button>
+                      <Edit3 className="w-3.5 h-3.5 text-amber-600" /> Bổ sung và xác nhận
+                    </button>}
                     <button
                       onClick={() => {
                         if (window.confirm(`Bạn có chắc chắn muốn xóa hợp đồng [${c.contractCode}] không?`)) {
-                          deleteContract(c.id);
+                          void deleteContract(c.id).catch((error) => setFeedback({ success: false, message: error.message }));
                         }
                       }}
                       className="flex-1 py-1.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-300 text-rose-700 font-semibold text-xs flex items-center justify-center gap-1"
@@ -685,146 +664,12 @@ export const LandlordTenants: React.FC = () => {
         </div>
       )}
 
-      {/* EDIT CONTRACT MODAL */}
-      {editContract && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 space-y-5 shadow-2xl my-8 text-xs">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <Edit3 className="w-5 h-5 text-amber-600" />
-                <h3 className="font-bold text-slate-900 text-base">
-                  Chỉnh Sửa Hợp Đồng [{editContract.contractCode}]
-                </h3>
-              </div>
-              <button
-                onClick={() => setEditContract(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditedContract} className="space-y-4">
-              {/* Landlord Info */}
-              <div className="p-3.5 bg-amber-50/70 border border-amber-200/80 rounded-2xl space-y-3">
-                <div className="font-bold text-amber-950 flex items-center gap-1.5">
-                  <Building className="w-4 h-4 text-amber-700" /> Thông tin Bên Cho Thuê (Bên A)
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-slate-700 font-semibold block">Tên Chủ Trọ:</label>
-                  <input
-                    type="text"
-                    required
-                    value={editContract.landlordName}
-                    onChange={(e) => setEditContract({ ...editContract, landlordName: e.target.value })}
-                    placeholder="VD: Nguyễn Văn A"
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs outline-none focus:border-amber-500 font-semibold"
-                  />
-                  <p className="text-[10px] text-slate-500">
-                    Tên này sẽ hiển thị làm Bên A trong hợp đồng điện tử của khách thuê.
-                  </p>
-                </div>
-              </div>
-
-              {/* Tenant Info */}
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                  <User className="w-4 h-4 text-teal-600" /> Thông tin Bên Thuê (Bên B)
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-slate-700 font-semibold block">Họ tên Khách thuê:</label>
-                    <input
-                      type="text"
-                      required
-                      value={editContract.tenantName}
-                      onChange={(e) => setEditContract({ ...editContract, tenantName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs outline-none focus:border-teal-500"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-slate-700 font-semibold block">Số CCCD:</label>
-                    <input
-                      type="text"
-                      required
-                      value={editContract.tenantIdCard}
-                      onChange={(e) => setEditContract({ ...editContract, tenantIdCard: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-mono text-xs outline-none focus:border-teal-500"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Financial & Duration */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-slate-700 font-semibold block">Tiền thuê / tháng (đ):</label>
-                  <input
-                    type="number"
-                    required
-                    value={editContract.monthlyRent}
-                    onChange={(e) => setEditContract({ ...editContract, monthlyRent: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-mono text-xs outline-none focus:border-teal-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-slate-700 font-semibold block">Tiền cọc (đ):</label>
-                  <input
-                    type="number"
-                    required
-                    value={editContract.depositAmount}
-                    onChange={(e) => setEditContract({ ...editContract, depositAmount: Number(e.target.value) })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-mono text-xs outline-none focus:border-teal-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-slate-700 font-semibold block">Ngày bắt đầu:</label>
-                  <input
-                    type="date"
-                    required
-                    value={editContract.startDate}
-                    onChange={(e) => setEditContract({ ...editContract, startDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs outline-none focus:border-teal-500"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-slate-700 font-semibold block">Ngày hết hạn:</label>
-                  <input
-                    type="date"
-                    required
-                    value={editContract.endDate}
-                    onChange={(e) => setEditContract({ ...editContract, endDate: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs outline-none focus:border-teal-500"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setEditContract(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold shadow-2xs"
-                >
-                  Lưu Cập Nhật
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
+      {editContract && <ContractConfirmation contract={editContract} settings={settings} onClose={() => setEditContract(null)}
+        onConfirm={async (draft) => {
+          await confirmContract(draft);
+          setEditContract(null);
+          setFeedback({ success: true, message: 'Đã xác nhận. Khách thuê có thể xem và tải hợp đồng.' });
+        }} />}
     </div>
   );
 };

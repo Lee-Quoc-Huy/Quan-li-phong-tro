@@ -35,6 +35,9 @@ export const LandlordRooms: React.FC = () => {
   const [floor, setFloor] = useState(1);
   const [areaM2, setAreaM2] = useState<number | ''>('');
   const [basePrice, setBasePrice] = useState<number | ''>('');
+  const [rentalType, setRentalType] = useState('');
+  const [maxOccupants, setMaxOccupants] = useState('');
+  const [parkingFee, setParkingFee] = useState('');
   const [amenities, setAmenities] = useState('');
   const [photos, setPhotos] = useState<(string | File)[]>([]);
   const [photoError, setPhotoError] = useState('');
@@ -52,6 +55,9 @@ export const LandlordRooms: React.FC = () => {
     setFloor(1);
     setAreaM2('');
     setBasePrice('');
+    setRentalType('');
+    setMaxOccupants('');
+    setParkingFee('');
     setAmenities('');
     setIsModalOpen(true);
   };
@@ -64,6 +70,9 @@ export const LandlordRooms: React.FC = () => {
     setFloor(r.floor);
     setAreaM2(r.areaM2);
     setBasePrice(r.basePrice);
+    setRentalType(r.rentalType ?? '');
+    setMaxOccupants(r.maxOccupants === undefined ? '' : String(r.maxOccupants));
+    setParkingFee(r.parkingFee === undefined ? '' : String(r.parkingFee));
     setAmenities(r.amenities.join(', '));
     setIsModalOpen(true);
   };
@@ -112,6 +121,9 @@ export const LandlordRooms: React.FC = () => {
         floor: Number(floor),
         areaM2: Number(areaM2),
         basePrice: Number(basePrice),
+        rentalType: rentalType.trim() || undefined,
+        maxOccupants: maxOccupants === '' ? undefined : Number(maxOccupants),
+        parkingFee: parkingFee === '' ? undefined : Number(parkingFee),
         amenities: amenities.split(',').map((item) => item.trim()).filter(Boolean),
       };
       const saved = editingRoom
@@ -356,6 +368,17 @@ export const LandlordRooms: React.FC = () => {
               </div>
 
 
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="grid gap-1 font-semibold text-slate-700">Loại phòng
+                  <input value={rentalType} onChange={(e) => setRentalType(e.target.value)} maxLength={100} placeholder="Ví dụ: Phòng có gác" className="min-h-11 min-w-0 rounded-xl border border-slate-200 px-3" />
+                </label>
+                <label className="grid gap-1 font-semibold text-slate-700">Số người tối đa
+                  <input type="number" value={maxOccupants} onChange={(e) => setMaxOccupants(e.target.value)} min={1} className="min-h-11 min-w-0 rounded-xl border border-slate-200 px-3" />
+                </label>
+                <label className="grid gap-1 font-semibold text-slate-700">Gửi xe (đ/xe/tháng)
+                  <input type="number" value={parkingFee} onChange={(e) => setParkingFee(e.target.value)} min={0} className="min-h-11 min-w-0 rounded-xl border border-slate-200 px-3" />
+                </label>
+              </div>
               <div className="space-y-1">
                 <label className="text-slate-700 font-semibold">Tiện nghi (phân cách bằng dấu phẩy):</label>
                 <textarea

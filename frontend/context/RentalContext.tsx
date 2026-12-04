@@ -12,9 +12,6 @@ import {
   saveInvoiceToSupabase,
   savePaymentAndReceiptToSupabase,
   fetchInvoicesFromSupabase,
-  saveContractToSupabase,
-  deleteContractFromSupabase,
-  fetchContractsFromSupabase,
   saveJoinRequestToSupabase,
   fetchJoinRequestsFromSupabase,
   saveIssueToSupabase,
@@ -54,7 +51,6 @@ import {
   INITIAL_USERS,
   INITIAL_LANDLORD_SETTINGS,
   INITIAL_ROOMS,
-  INITIAL_CONTRACTS,
   INITIAL_INVOICES,
   INITIAL_ISSUES,
   INITIAL_NOTIFICATIONS,
@@ -99,11 +95,11 @@ interface RentalContextType {
   markAllNotificationsAsRead: () => Promise<void>;
 
   // Actions - Tenant / Landlord Connection
-  submitHostCode: (code: string, tenantId: string, requestedRoomId?: string) => { success: boolean; message: string };
-  approveJoinRequest: (requestId: string, roomId: string) => void;
+  submitHostCode: (code: string) => Promise<{ success: boolean; message: string }>;
+  approveJoinRequest: (requestId: string, roomId: string) => Promise<void>;
   rejectJoinRequest: (requestId: string) => void;
-  removeTenantFromRoom: (roomId: string, tenantId: string) => void;
-  checkoutTenant: (tenantId: string) => void;
+  removeTenantFromRoom: (roomId: string, tenantId: string) => Promise<void>;
+  checkoutTenant: (tenantId: string) => Promise<void>;
 
   // Actions - Google Sheet & Apps Script Webhook Sync
   syncToGoogleSheet: (
@@ -151,9 +147,8 @@ interface RentalContextType {
   broadcastNotice: (title: string, message: string, priority?: 'normal' | 'high' | 'urgent') => void;
 
   // Actions - Contract Management
-  updateContract: (contractId: string, updates: Partial<Contract>) => void;
-  createContractCustom: (contract: Omit<Contract, 'id' | 'contractCode' | 'signedAt'>) => void;
-  deleteContract: (contractId: string) => void;
+  confirmContract: (contract: Contract) => Promise<void>;
+  deleteContract: (contractId: string) => Promise<void>;
 
   // Actions - Invoices & Payments
   createManualInvoice: (data: {
@@ -280,10 +275,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return INITIAL_ROOMS;
   });
 
-  const [contracts, setContracts] = useState<Contract[]>(() => {
-    const saved = localStorage.getItem(`${STORAGE_KEY}_contracts`);
-    return saved ? JSON.parse(saved) : INITIAL_CONTRACTS;
-  });
+  const [contracts, setContracts] = useState<Contract[]>([]);
 
   const [invoices, setInvoices] = useState<Invoice[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_invoices`);
@@ -350,8 +342,8 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     localStorage.setItem(`${STORAGE_KEY}_rooms`, JSON.stringify(rooms));
   }, [rooms]);
   useEffect(() => {
-    localStorage.setItem(`${STORAGE_KEY}_contracts`, JSON.stringify(contracts));
-  }, [contracts]);
+    localStorage.removeItem(`${STORAGE_KEY}_contracts`);
+  }, []);
   useEffect(() => {
     localStorage.setItem(`${STORAGE_KEY}_invoices`, JSON.stringify(invoices));
   }, [invoices]);
@@ -398,7 +390,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     ] = await Promise.all([
       fetchUsersFromSupabase(),
       fetchRoomsFromSupabase(),
-      fetchContractsFromSupabase(),
+      accountRequest<Contract[]>('contracts').catch(() => null),
       fetchInvoicesFromSupabase(),
       fetchIssuesFromSupabase(),
       fetchNotificationsFromSupabase(),
@@ -433,7 +425,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }
 
     if (supaRooms) setRooms(supaRooms);
-    if (supaContracts) setContracts(supaContracts);
+    setContracts(supaContracts ?? []);
     if (supaInvoices) setInvoices(supaInvoices);
     if (supaIssues) setIssues(supaIssues);
     if (supaNotifs) setNotifications(supaNotifs);
@@ -656,6 +648,8 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     markNotificationsRead(userNotifications.filter((item) => !item.isRead).map((item) => item.id));
 
   const clearSession = useCallback(() => {
+    hydrationVersion.current++;
+    setContracts([]);
     setIsAuthenticated(false);
     setCurrentUser(DEFAULT_EMPTY_USER);
     localStorage.removeItem(`${STORAGE_KEY}_current_user`);
@@ -712,54 +706,20 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   // 1. Submit host code (Tenant -> Landlord)
-  const submitHostCode = (code: string, tenantId: string, requestedRoomId?: string) => {
-    const cleanCode = code.trim().toUpperCase();
-
-    const targetLandlord =
-      users.find(
-        (u) => u.role === 'landlord' && u.hostCode && u.hostCode.trim().toUpperCase() === cleanCode
-      ) ||
-      (settings.hostCode && settings.hostCode.trim().toUpperCase() === cleanCode
-        ? users.find((u) => u.id === settings.landlordId) || (currentUser.role === 'landlord' ? currentUser : undefined)
-        : undefined);
-
-    if (!targetLandlord) {
-      return {
-        success: false,
-        message: 'Mã chủ trọ không tồn tại hoặc không hợp lệ! Vui lòng kiểm tra lại mã do chủ nhà trọ cung cấp.',
-      };
+  const submitHostCode = async (code: string) => {
+    let result: { request: JoinRequest; landlordName: string };
+    try {
+      result = await accountRequest('contracts-join', { code });
+    } catch (error) {
+      return { success: false, message: error instanceof Error ? error.message : 'Chưa gửi được yêu cầu.' };
     }
-
-    const tenant = users.find((u) => u.id === tenantId);
-    if (!tenant) return { success: false, message: 'Không tìm thấy người dùng' };
-
-    const targetLandlordId = targetLandlord.id;
-    const targetLandlordName = targetLandlord.name;
-
-    const existing = joinRequests.find(
-      (r) => r.tenantId === tenantId && r.landlordId === targetLandlordId && r.status === 'pending'
-    );
-    if (existing) {
-      return { success: true, message: 'Bạn đã gửi yêu cầu gia nhập trước đó. Vui lòng chờ chủ trọ duyệt!' };
+    const { request: newRequest, landlordName: targetLandlordName } = result;
+    const targetLandlordId = newRequest.landlordId;
+    const tenant = currentUser;
+    if (joinRequests.some((request) => request.id === newRequest.id)) {
+      return { success: true, message: 'Yêu cầu đã gửi. Vui lòng chờ chủ trọ duyệt.' };
     }
-
-    const newRequest: JoinRequest = {
-      id: `join_${Date.now()}`,
-      tenantId: tenant.id,
-      tenantName: tenant.name,
-      tenantPhone: tenant.phone,
-      tenantIdCard: tenant.idCard || '',
-      tenantEmail: tenant.email,
-      hostCodeInput: cleanCode,
-      landlordId: targetLandlordId,
-      roomIdRequested: requestedRoomId || 'Chưa chọn phòng',
-      status: 'pending',
-      createdAt: new Date().toLocaleString('vi-VN'),
-    };
-
-    setJoinRequests((prev) => [newRequest, ...prev]);
-    saveJoinRequestToSupabase(newRequest);
-
+    setJoinRequests((previous) => [newRequest, ...previous.filter((request) => request.id !== newRequest.id)]);
     const newNotif: AppNotification = {
       id: `notif_${Date.now()}`,
       senderId: tenant.id,
@@ -1079,48 +1039,12 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return 'Chủ trọ';
   };
 
-  const updateContract = (contractId: string, updates: Partial<Contract>) => {
-    setContracts((prev) =>
-      prev.map((c) => {
-        if (c.id === contractId) {
-          const updated = { ...c, ...updates };
-          saveContractToSupabase(updated);
-          return updated;
-        }
-        return c;
-      })
-    );
+  const confirmContract = async (contract: Contract) => {
+    const confirmed = await accountRequest<Contract>('contracts/confirm', { ...contract });
+    setContracts((previous) => previous.map((entry) => entry.id === confirmed.id ? confirmed : entry));
   };
-
-  const createContractCustom = (contract: Omit<Contract, 'id' | 'contractCode' | 'signedAt'>) => {
-    const newContract: Contract = {
-      ...contract,
-      id: `contract_${Date.now()}`,
-      contractCode: `HĐ-${new Date().getFullYear()}/${contract.roomNumber.replace(/\s+/g, '')}`,
-      signedAt: new Date().toLocaleString('vi-VN'),
-    };
-    setContracts((prev) => [newContract, ...prev]);
-    saveContractToSupabase(newContract);
-
-    syncToGoogleSheet('new_contract', {
-      id: contract.tenantId || contract.tenantPhone,
-      roomNumber: contract.roomNumber,
-      name: contract.tenantName,
-      tenantName: contract.tenantName,
-      phone: contract.tenantPhone,
-      idCard: contract.tenantIdCard,
-      identityCard: contract.tenantIdCard,
-      startDate: contract.startDate,
-      endDate: contract.endDate,
-      monthlyRent: contract.monthlyRent,
-      price: contract.monthlyRent,
-      depositAmount: contract.depositAmount,
-      deposit: contract.depositAmount,
-      status: 'Đang thuê',
-    });
-  };
-
-  const deleteContract = (contractId: string) => {
+  const deleteContract = async (contractId: string) => {
+    await accountRequest('contracts/delete', { id: contractId });
     const targetContract = contracts.find((c) => c.id === contractId);
     if (targetContract) {
       const { tenantId, roomId } = targetContract;
@@ -1172,15 +1096,14 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }
 
     setContracts((prev) => prev.filter((c) => c.id !== contractId));
-    deleteContractFromSupabase(contractId);
   };
 
   // 2. Landlord approves join request
-  const approveJoinRequest = (requestId: string, targetRoomId: string) => {
+  const approveJoinRequest = async (requestId: string, targetRoomId: string) => {
     const req = joinRequests.find((r) => r.id === requestId);
-    if (!req) return;
+    if (!req || req.status !== 'pending') throw new Error('Yêu cầu không còn chờ duyệt.');
 
-    const targetLandlordId = req.landlordId || settings.landlordId || currentUser.id;
+    const targetLandlordId = currentUser.id;
     let targetRoom = rooms.find(
       (r) => r.id === targetRoomId || r.roomNumber === targetRoomId || r.roomNumber === `Phòng ${targetRoomId}`
     );
@@ -1191,12 +1114,10 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       targetRoom.currentTenantId &&
       targetRoom.currentTenantId !== req.tenantId
     ) {
-      window.alert(
-        `Phòng ${targetRoom.roomNumber} hiện đã có người ở (${targetRoom.currentTenantName || 'Khách thuê'}). Không thể cho thuê phòng trùng!`
-      );
-      return;
+      throw new Error(`Phòng ${targetRoom.roomNumber} hiện đã có người thuê.`);
     }
 
+    const isNewRoom = !targetRoom;
     if (!targetRoom) {
       const displayNum = targetRoomId.startsWith('Phòng')
         ? targetRoomId
@@ -1219,7 +1140,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         currentTenantPhone: req.tenantPhone,
       };
 
-      setRooms((prev) => [...prev, targetRoom!]);
     } else {
       targetRoom = {
         ...targetRoom,
@@ -1228,13 +1148,8 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         currentTenantName: req.tenantName,
         currentTenantPhone: req.tenantPhone,
       };
-      setRooms((prev) => prev.map((rm) => (rm.id === targetRoom!.id ? targetRoom! : rm)));
     }
-    saveRoomToSupabase(targetRoom, targetLandlordId, settings.houseName, settings.houseAddress);
-
     const updatedRequest: JoinRequest = { ...req, status: 'accepted', roomIdRequested: targetRoom.id };
-    saveJoinRequestToSupabase(updatedRequest);
-    setJoinRequests((prev) => prev.map((r) => (r.id === requestId ? updatedRequest : r)));
 
     const existingTenantUser = users.find((u) => u.id === req.tenantId);
     const updatedTenantUser: User = existingTenantUser
@@ -1258,40 +1173,26 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           joinedAt: new Date().toISOString().split('T')[0],
         };
 
-    saveProfileToSupabase(updatedTenantUser);
+    const startDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const end = new Date(`${startDate}T00:00:00Z`);
+    end.setUTCFullYear(end.getUTCFullYear() + 1);
+    const newContract = await accountRequest<Contract>('contracts/draft', {
+      id: requestId, requestId, tenantId: req.tenantId, roomId: targetRoom.id,
+      newRoom: isNewRoom ? { roomNumber: targetRoom.roomNumber } : undefined,
+      startDate, endDate: end.toISOString().slice(0, 10), monthlyRent: targetRoom.basePrice,
+      depositAmount: Math.round(targetRoom.basePrice * (settings.defaultDepositMonths ?? 1)),
+    });
+    const assignedRoom = { ...targetRoom, id: newContract.roomId, roomNumber: newContract.roomNumber };
+    setRooms((previous) => previous.some((room) => room.id === assignedRoom.id)
+      ? previous.map((room) => room.id === assignedRoom.id ? assignedRoom : room) : [...previous, assignedRoom]);
+    setJoinRequests((previous) => previous.map((entry) => entry.id === requestId ? updatedRequest : entry));
+    setContracts((previous) => [newContract, ...previous.filter((entry) => entry.id !== newContract.id)]);
     setUsers((prev) => {
       const exists = prev.some((u) => u.id === req.tenantId);
       return exists ? prev.map((u) => (u.id === req.tenantId ? updatedTenantUser : u)) : [updatedTenantUser, ...prev];
     });
 
     const landlordDisplayName = getLandlordName();
-    const newContract: Contract = {
-      id: `contract_${Date.now()}`,
-      contractCode: `HĐ-${new Date().getFullYear()}/${targetRoom.roomNumber.replace(/\s+/g, '')}`,
-      tenantId: req.tenantId,
-      tenantName: req.tenantName,
-      tenantPhone: req.tenantPhone,
-      tenantIdCard: req.tenantIdCard,
-      landlordId: targetLandlordId,
-      landlordName: landlordDisplayName,
-      roomId: targetRoom.id,
-      roomNumber: targetRoom.roomNumber,
-      startDate: new Date().toISOString().split('T')[0],
-      endDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-      depositAmount: targetRoom.basePrice,
-      monthlyRent: targetRoom.basePrice,
-      prepaidMonthsRemaining: 0,
-      terms: [
-        'Người thuê đóng tiền phòng đúng hạn từ mùng 1 đến mùng 5 hàng tháng.',
-        'Sử dụng điện nước an toàn, tuân thủ an ninh trật tự dãy trọ.',
-        'Mọi hỏng hóc thiết bị báo ngay trên hệ thống để được hỗ trợ sửa chữa.',
-      ],
-      status: 'active',
-      signedAt: new Date().toLocaleString('vi-VN'),
-    };
-    saveContractToSupabase(newContract);
-    setContracts((prev) => [newContract, ...prev]);
-
     syncToGoogleSheet('ADD', {
       id: req.tenantId,
       roomNumber: targetRoom.roomNumber,
@@ -1351,7 +1252,9 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   };
 
   // 3. Remove/Checkout tenant
-  const removeTenantFromRoom = (roomId: string, tenantId: string) => {
+  const removeTenantFromRoom = async (roomId: string, tenantId: string) => {
+    const targetContract = contracts.find((c) => c.roomId === roomId && c.tenantId === tenantId && ['pending', 'active'].includes(c.status));
+    if (targetContract) await accountRequest('contracts/terminate', { id: targetContract.id });
     const targetRoom = rooms.find((r) => r.id === roomId);
     if (targetRoom) {
       const vacatedRoom: Room = {
@@ -1378,13 +1281,8 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       )
     );
 
-    const targetContract = contracts.find((c) => c.roomId === roomId && c.tenantId === tenantId);
-    if (targetContract) {
-      saveContractToSupabase({ ...targetContract, status: 'terminated' });
-    }
-
     setContracts((prev) =>
-      prev.map((c) => (c.roomId === roomId && c.tenantId === tenantId ? { ...c, status: 'terminated' } : c))
+      prev.map((c) => (c.id === targetContract?.id ? { ...c, status: 'terminated' } : c))
     );
 
     const targetUser = users.find((u) => u.id === tenantId);
@@ -1421,10 +1319,10 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     });
   };
 
-  const checkoutTenant = (tenantId: string) => {
+  const checkoutTenant = async (tenantId: string) => {
     const tenant = users.find((u) => u.id === tenantId);
     if (tenant && tenant.roomId) {
-      removeTenantFromRoom(tenant.roomId, tenantId);
+      await removeTenantFromRoom(tenant.roomId, tenantId);
     } else {
       if (tenant) {
         const updatedUser: User = {
@@ -1837,32 +1735,15 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     };
 
     setInvoices((prev) => prev.map((item) => (item.id === invoiceId ? updatedInv : item)));
-    saveInvoiceToSupabase(updatedInv, activeContract?.id);
+    const invoiceSaved = saveInvoiceToSupabase(updatedInv, activeContract?.id);
     savePaymentAndReceiptToSupabase(updatedInv, activeContract?.id);
 
     if (isMultiMonth) {
-      if (activeContract) {
-        const updatedContract: Contract = {
-          ...activeContract,
-          prepaidMonthsRemaining: (activeContract.prepaidMonthsRemaining || 0) + (prepaidMonths - 1),
-          prepaidUntil: new Date(Date.now() + prepaidMonths * 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-        };
-        saveContractToSupabase(updatedContract);
-      }
-
-      setContracts((prev) =>
-        prev.map((c) =>
-          c.roomId === inv.roomId && c.status === 'active'
-            ? {
-                ...c,
-                prepaidMonthsRemaining: (c.prepaidMonthsRemaining || 0) + (prepaidMonths - 1),
-                prepaidUntil: new Date(Date.now() + prepaidMonths * 30 * 24 * 60 * 60 * 1000)
-                  .toISOString()
-                  .split('T')[0],
-              }
-            : c
-        )
-      );
+      if (activeContract) void invoiceSaved.then(async (ok) => {
+        if (!ok) return;
+        const updated = await accountRequest<Contract>('contracts/prepay', { id: activeContract.id, invoiceId });
+        setContracts((previous) => previous.map((entry) => entry.id === updated.id ? updated : entry));
+      }).catch(console.error);
 
       const prepayNotice: AppNotification = {
         id: `notif_${Date.now()}`,
@@ -2517,8 +2398,7 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         updateRoomMeterReading,
         updatePricing,
         broadcastNotice,
-        updateContract,
-        createContractCustom,
+        confirmContract,
         deleteContract,
         createManualInvoice,
         generateAIInvoicesBatch,
