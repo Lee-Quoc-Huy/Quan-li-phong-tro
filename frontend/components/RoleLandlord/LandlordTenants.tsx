@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRental } from '../../context/RentalContext';
 import { Contract } from '../../types';
 import { ContractConfirmation } from './ContractConfirmation';
+import { TenantAgreementPreview } from '../RoleTenant/TenantAgreementPreview';
 import { 
   Users, 
   Check, 
@@ -17,10 +18,6 @@ import {
   FileText,
   Edit3,
   Eye,
-  Building,
-  User,
-  ShieldCheck,
-  Printer,
   Calendar,
   DollarSign,
   Plus,
@@ -52,7 +49,13 @@ export const LandlordTenants: React.FC = () => {
 
   // Modals state
   const [viewContract, setViewContract] = useState<Contract | null>(null);
+  const agreementDialog = useRef<HTMLDialogElement>(null);
   const [editContract, setEditContract] = useState<Contract | null>(null);
+  useEffect(() => {
+    const dialog = agreementDialog.current;
+    if (viewContract && dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, [viewContract]);
 
   const pendingRequests = joinRequests.filter((r) => r.status === 'pending');
   const activeTenants = users.filter((u) => u.role === 'tenant' && u.roomId);
@@ -562,108 +565,23 @@ export const LandlordTenants: React.FC = () => {
         </div>
       )}
 
-      {/* VIEW CONTRACT MODAL */}
       {viewContract && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 space-y-6 shadow-2xl my-8">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-teal-600" />
-                <h3 className="font-bold text-slate-900 text-lg">
-                  Hợp Đồng Thuê Phòng Điện Tử
-                </h3>
-              </div>
-              <button
-                onClick={() => setViewContract(null)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Document Content */}
-            <div className="space-y-5 text-xs text-slate-800 max-h-[60vh] overflow-y-auto pr-2">
-              <div className="text-center space-y-1">
-                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">
-                  CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
-                </div>
-                <div className="text-[10px] text-slate-400">Độc lập - Tự do - Hạnh phúc</div>
-                <h2 className="text-lg font-bold text-slate-900 pt-1">
-                  HỢP ĐỒNG THUÊ PHÒNG TRỌ
-                </h2>
-                <div className="text-slate-500 font-mono">
-                  Mã HĐ: <strong className="text-teal-700">{viewContract.contractCode}</strong> • Ngày ký: {viewContract.signedAt}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                  <div className="font-bold text-slate-900 flex items-center gap-1 pb-1 border-b border-slate-200">
-                    <Building className="w-3.5 h-3.5 text-teal-600" /> BÊN CHO THUÊ (BÊN A)
-                  </div>
-                  <div><strong>Chủ trọ:</strong> {viewContract.landlordName || defaultLandlordName}</div>
-                  <div><strong>Dãy trọ:</strong> {settings.houseName}</div>
-                  <div><strong>Địa chỉ:</strong> {settings.houseAddress}</div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                  <div className="font-bold text-slate-900 flex items-center gap-1 pb-1 border-b border-slate-200">
-                    <User className="w-3.5 h-3.5 text-teal-600" /> BÊN THUÊ PHÒNG (BÊN B)
-                  </div>
-                  <div><strong>Khách thuê:</strong> {viewContract.tenantName}</div>
-                  <div><strong>SĐT:</strong> {viewContract.tenantPhone}</div>
-                  <div><strong>CCCD:</strong> {viewContract.tenantIdCard}</div>
-                  <div><strong>Phòng:</strong> <strong className="text-teal-700">{viewContract.roomNumber}</strong></div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-                  <div className="text-slate-400">Tiền cọc:</div>
-                  <div className="font-bold text-slate-900">{viewContract.depositAmount.toLocaleString('vi-VN')} đ</div>
-                </div>
-                <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-                  <div className="text-slate-400">Giá thuê:</div>
-                  <div className="font-bold text-slate-900">{viewContract.monthlyRent.toLocaleString('vi-VN')} đ</div>
-                </div>
-                <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-                  <div className="text-slate-400">Bắt đầu:</div>
-                  <div className="font-bold text-slate-900">{viewContract.startDate}</div>
-                </div>
-                <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-                  <div className="text-slate-400">Hết hạn:</div>
-                  <div className="font-bold text-slate-900">{viewContract.endDate}</div>
-                </div>
-              </div>
-
-              <div className="space-y-1.5 pt-2">
-                <div className="font-bold text-slate-900">Điều khoản hợp đồng:</div>
-                <ul className="list-disc list-inside space-y-1 text-slate-600 pl-1">
-                  {viewContract.terms.map((term, i) => (
-                    <li key={i}>{term}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
-              <button
-                onClick={() => window.print()}
-                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5"
-              >
-                <Printer className="w-4 h-4" /> In / Export
-              </button>
-              <button
-                onClick={() => setViewContract(null)}
-                className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs"
-              >
-                Đóng
-              </button>
-            </div>
+        <dialog ref={agreementDialog} aria-labelledby="tenant-agreement-heading"
+          onCancel={(event) => { event.preventDefault(); setViewContract(null); }}
+          className="fixed inset-0 m-auto max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-6xl overflow-auto overscroll-contain rounded-2xl border border-emerald-950/10 bg-slate-50 p-3 shadow-2xl backdrop:bg-emerald-950/60 sm:max-h-[92dvh] sm:p-5">
+          <div className="sticky top-0 z-10 mb-2 flex justify-end rounded-xl bg-slate-50/95">
+            <button type="button" onClick={() => setViewContract(null)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-950/15 bg-white px-3 text-sm font-semibold text-emerald-950 hover:bg-emerald-50">
+              <X size={17} aria-hidden="true" /> Đóng hợp đồng
+            </button>
           </div>
-        </div>
+          <TenantAgreementPreview contract={viewContract}
+            tenant={users.find((user) => user.role === 'tenant' && user.id === viewContract.tenantId)}
+            landlord={currentUser.id === viewContract.landlordId ? currentUser : undefined}
+            room={rooms.find((room) => room.id === viewContract.roomId && room.landlordId === viewContract.landlordId)}
+            settings={settings.landlordId === viewContract.landlordId ? settings : undefined} />
+        </dialog>
       )}
-
       {editContract && <ContractConfirmation contract={editContract} settings={settings} onClose={() => setEditContract(null)}
         onConfirm={async (draft) => {
           await confirmContract(draft);

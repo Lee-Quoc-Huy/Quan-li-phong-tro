@@ -15,7 +15,7 @@
 Thay email và mã hồ sơ trong dòng cuối của khối `try`. `admin_root` là mã admin mặc định nếu hồ sơ đó tồn tại và đang hoạt động.
 
 ```powershell
-$accountPassword = Read-Host 'Nhap mat khau (it nhat 12 ky tu)' -AsSecureString
+$accountPassword = Read-Host 'Nhap mat khau (6 den 30 ky tu)' -AsSecureString
 $accountPasswordPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($accountPassword)
 try {
   $previousOutputEncoding = $OutputEncoding

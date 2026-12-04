@@ -1,5 +1,6 @@
 import { randomBytes, scryptSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { hasNewPasswordLength, passwordLengthLabel } from '../shared/passwordPolicy.mjs';
 
 const [inputEmail = '', profileId = 'admin_root'] = process.argv.slice(2);
 const email = inputEmail.trim().toLowerCase();
@@ -7,7 +8,7 @@ if (email.length > 254 || !/^[a-z0-9._+%-]+@[a-z0-9.-]+\.[a-z0-9-]+$/.test(email
   throw new Error('Email hoặc mã hồ sơ không hợp lệ.');
 }
 const password = readFileSync(0, 'utf8').replace(/\r?\n$/, '');
-if (password.length < 12 || password.length > 200) throw new Error('Mật khẩu cần từ 12 đến 200 ký tự.');
+if (!hasNewPasswordLength(password)) throw new Error(`Mật khẩu cần ${passwordLengthLabel}.`);
 const salt = randomBytes(16).toString('hex');
 const hash = scryptSync(password, salt, 64).toString('hex');
 

@@ -4,7 +4,7 @@ import type { Contract, LandlordSettings, Room, User } from '../../types';
 import { agreementDate, agreementMoney, makeTenantAgreement } from './tenantAgreement';
 import './TenantAgreementPreview.css';
 
-type Props = { contract: Contract; tenant: User; landlord?: User; room?: Room; settings?: LandlordSettings };
+type Props = { contract: Contract; tenant?: User; landlord?: User; room?: Room; settings?: LandlordSettings };
 
 export function TenantAgreementPreview({ contract, tenant, landlord, room, settings }: Props) {
   const paper = useRef<HTMLDivElement>(null);
@@ -48,9 +48,11 @@ export function TenantAgreementPreview({ contract, tenant, landlord, room, setti
 
   const address = contract.agreementRates?.houseAddress || settings?.houseAddress || landlord?.houseAddress;
   const landlordName = contract.landlordName === 'Chủ trọ' ? landlord?.name : contract.landlordName || landlord?.name;
-  const tenantName = contract.tenantName === 'Khách thuê' ? tenant.name : contract.tenantName || tenant.name;
+  const tenantName = contract.tenantName === 'Khách thuê' ? tenant?.name || contract.tenantName : contract.tenantName || tenant?.name;
+  const draft = contract.status === 'pending';
+  const status = { active: 'Đã nhận phòng', pending: 'Bản nháp', expired: 'Đã hết hạn', terminated: 'Đã kết thúc' }[contract.status];
   const info = [
-    ['Bên cho thuê', landlordName || '—'], ['Bên thuê', tenantName], ['Địa chỉ dãy trọ', address || '—'],
+    ['Bên cho thuê', landlordName || '—'], ['Bên thuê', tenantName || '—'], ['Địa chỉ dãy trọ', address || '—'],
     ['Thời hạn thuê', `${agreementDate(contract.startDate)} – ${agreementDate(contract.endDate)}`],
     ['Tiền thuê mỗi tháng', agreementMoney(contract.monthlyRent)], ['Tiền đặt cọc', agreementMoney(contract.depositAmount)],
   ];
@@ -59,13 +61,13 @@ export function TenantAgreementPreview({ contract, tenant, landlord, room, setti
     <section className="space-y-4" aria-labelledby="tenant-agreement-heading">
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-linear-to-br from-emerald-950 to-emerald-800 p-5 text-white sm:p-7">
         <div className="min-w-0">
-          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-950">Đã nhận phòng</span>
+          <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${draft ? 'bg-amber-100 text-amber-950' : 'bg-emerald-100 text-emerald-950'}`}>{status}</span>
           <h1 id="tenant-agreement-heading" className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">Hợp đồng thuê phòng</h1>
           <p className="mt-1 text-sm text-emerald-50">Phòng {contract.roomNumber}{address && ` · ${address}`}</p>
         </div>
         {downloadUrl && (
           <a className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-lime-200 px-4 text-sm font-bold text-emerald-950 hover:bg-lime-300"
-            href={downloadUrl} download={`Hop-dong-${contract.contractCode.replace(/[^\p{L}\p{N}-]+/gu, '-')}.docx`}>
+            href={downloadUrl} download={`${draft ? 'Ban-nhap-' : ''}Hop-dong-${contract.contractCode.replace(/[^\p{L}\p{N}-]+/gu, '-')}.docx`}>
             <Download size={17} aria-hidden="true" /> Tải file Word
           </a>
         )}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ContractIdentitySettings } from './ContractIdentitySettings';
+import { hasNewPasswordLength, passwordLengthLabel, passwordMaxLength, passwordMinLength } from '../../../shared/passwordPolicy.mjs';
 import { useRental } from '../../context/RentalContext';
 import { 
   User as UserIcon, 
@@ -61,13 +62,13 @@ export const UserProfileSettings: React.FC = () => {
     setPwError(null);
     setPwSuccess(null);
 
-    if (!oldPassword.trim()) {
+    if (!oldPassword) {
       setPwError('Vui lòng nhập mật khẩu hiện tại!');
       return;
     }
 
-    if (!newPassword.trim() || newPassword.trim().length < 12) {
-      setPwError('Mật khẩu mới phải có ít nhất 12 ký tự.');
+    if (!hasNewPasswordLength(newPassword)) {
+      setPwError(`Mật khẩu mới cần ${passwordLengthLabel}.`);
       return;
     }
 
@@ -76,7 +77,7 @@ export const UserProfileSettings: React.FC = () => {
       return;
     }
 
-    if (oldPassword.trim() === newPassword.trim()) {
+    if (oldPassword === newPassword) {
       setPwError('Mật khẩu mới không được trùng với mật khẩu hiện tại!');
       return;
     }
@@ -538,9 +539,12 @@ export const UserProfileSettings: React.FC = () => {
                 <input
                   type={showNewPw ? 'text' : 'password'}
                   required
+                  autoComplete="new-password"
+                  minLength={passwordMinLength}
+                  maxLength={passwordMaxLength}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Tối thiểu 12 ký tự"
+                  placeholder={passwordLengthLabel}
                   className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900 focus:outline-none focus:border-teal-500 focus:bg-white transition-colors"
                 />
                 <button
@@ -563,6 +567,9 @@ export const UserProfileSettings: React.FC = () => {
                 <input
                   type={showConfirmPw ? 'text' : 'password'}
                   required
+                  autoComplete="new-password"
+                  minLength={passwordMinLength}
+                  maxLength={passwordMaxLength}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Nhập lại mật khẩu mới"

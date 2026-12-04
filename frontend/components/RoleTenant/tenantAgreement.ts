@@ -7,7 +7,7 @@ export const agreementMoney = (value?: number, unit = '') => Number.isFinite(val
 const xmlEscapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
 const wordMimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-export async function makeTenantAgreement(contract: Contract, tenant: User, landlord?: User, room?: Room, settings?: LandlordSettings) {
+export async function makeTenantAgreement(contract: Contract, tenant?: User, landlord?: User, room?: Room, settings?: LandlordSettings) {
   const [response, { strFromU8, strToU8, unzipSync, zipSync }] = await Promise.all([fetch(templateUrl), import('fflate')]);
   if (!response.ok) throw new Error('Không tải được mẫu Word.');
   const archive = unzipSync(new Uint8Array(await response.arrayBuffer()));
@@ -20,16 +20,16 @@ export async function makeTenantAgreement(contract: Contract, tenant: User, land
   const property = (label: string, value?: string) => `${label}: ${value?.trim() || '—'}`;
   const deposit = agreementMoney(contract.depositAmount);
   const houseFields: Record<number, string> = {
-    5: property('Số', contract.contractCode),
+    5: property('Số', contract.status === 'pending' ? `${contract.contractCode} (BẢN NHÁP)` : contract.contractCode),
     6: `Hôm nay, ngày ${signingDate}, tại ${address || '—'}, chúng tôi gồm:`,
     9: property('Họ và tên', contract.landlordName === 'Chủ trọ' ? landlord?.name : contract.landlordName || landlord?.name),
     10: 'Ngày sinh: —', 11: property('Số CCCD', contract.agreementProperty?.landlordIdCard ?? landlord?.idCard), 12: 'Ngày cấp: —  Nơi cấp: —',
     13: 'Địa chỉ thường trú: —', 14: property('Số điện thoại', contract.agreementProperty?.landlordPhone ?? landlord?.phone),
     15: property('Số tài khoản ngân hàng (nếu có)', rates?.accountNumber),
-    17: property('Họ và tên', contract.tenantName === 'Khách thuê' ? tenant.name : contract.tenantName || tenant.name),
-    18: 'Ngày sinh: —', 19: property('Số CCCD', contract.tenantIdCard || tenant.idCard),
+    17: property('Họ và tên', contract.tenantName === 'Khách thuê' ? tenant?.name || contract.tenantName : contract.tenantName || tenant?.name),
+    18: 'Ngày sinh: —', 19: property('Số CCCD', contract.tenantIdCard || tenant?.idCard),
     20: 'Ngày cấp: —  Nơi cấp: —', 21: 'Địa chỉ thường trú: —',
-    22: property('Số điện thoại', contract.tenantPhone || tenant.phone), 23: 'Nghề nghiệp: —', 24: 'Số người dự kiến ở: —',
+    22: property('Số điện thoại', contract.tenantPhone || tenant?.phone), 23: 'Nghề nghiệp: —', 24: 'Số người dự kiến ở: —',
     44: property('Địa chỉ khu trọ', address), 45: property('Số phòng', roomNumber),
     46: property('Diện tích phòng', area ? `${number.format(area)} m²` : undefined),
     47: 'Loại phòng: —', 49: 'Số người tối đa được phép ở: —', 50: 'Tình trạng phòng khi bàn giao: —',
@@ -45,7 +45,7 @@ export async function makeTenantAgreement(contract: Contract, tenant: User, land
     92: property('Chủ tài khoản', rates?.accountName), 93: property('Số tài khoản', rates?.accountNumber),
     94: property('Ngân hàng', rates?.bankName), 97: `Bên B đặt cọc cho Bên A số tiền: ${deposit}.`,
     106: 'Thời gian gia hạn thanh toán: —', 108: 'Lãi chậm trả (nếu có): — và phải phù hợp quy định pháp luật.',
-    154: 'Các quy định nội quy bổ sung: —', 169: 'Thời gian báo trước khi chấm dứt theo thỏa thuận thông thường: —',
+    154: property('Các quy định nội quy bổ sung', contract.terms?.join(' ')), 169: 'Thời gian báo trước khi chấm dứt theo thỏa thuận thông thường: —',
     189: 'Hợp đồng có hiệu lực từ ngày — hoặc từ thời điểm khác do hai bên thỏa thuận.', 197: 'Ngày bàn giao: —',
     198: property('Địa chỉ phòng', [roomNumber, address].filter(Boolean).join(', ')),
     237: 'Chỉ số điện: —', 238: 'Chỉ số nước: —', 239: 'Tình trạng tường, trần, nền, cửa, nhà vệ sinh: —',

@@ -8,6 +8,7 @@ import type { Request, Response } from 'express';
 import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
 import { readAdminAnalytics } from './adminAnalytics';
+import { hasNewPasswordLength, passwordLengthLabel } from '../shared/passwordPolicy.mjs';
 
 const hashPassword = promisify(scrypt);
 const sessionAge = 8 * 60 * 60 * 1000;
@@ -44,6 +45,10 @@ function sessionHash(req: Request) {
 
 function validPassword(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 200;
+}
+
+function validNewPassword(value: unknown): value is string {
+  return typeof value === 'string' && hasNewPasswordLength(value);
 }
 
 const validContractDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -432,10 +437,11 @@ export function accountRouter() {
     const email = emailIdentifier(req.body?.email);
     const text = (key: string) => typeof req.body?.[key] === 'string' ? req.body[key].trim() : '';
     const name = text('name'), phone = text('phone'), houseName = text('houseName'), address = text('houseAddress');
-    if (!validPassword(password) || password.length < 8 || name.length < 2 || name.length > 100 ||
+    if (!validNewPassword(password)) throw new AdminError(400, `Mật khẩu cần ${passwordLengthLabel}.`);
+    if (name.length < 2 || name.length > 100 ||
       !/^\d{10}$/.test(phone) || (role !== 'tenant' && role !== 'landlord') ||
       (role === 'landlord' && (houseName.length < 2 || houseName.length > 150 || address.length > 400))) {
-      throw new AdminError(400, 'Kiểm tra thông tin đăng ký và dùng mật khẩu ít nhất 8 ký tự.');
+      throw new AdminError(400, 'Kiểm tra thông tin đăng ký.');
     }
     await db.query('SELECT pg_catalog.pg_advisory_xact_lock(725931004)');
     const { rows: [reserved] } = await db.query(`SELECT EXISTS (
@@ -480,7 +486,7 @@ export function accountRouter() {
     const email = emailIdentifier(req.body?.email);
     const { idCard, newPassword, confirmPassword } = req.body ?? {};
     if (typeof idCard !== 'string' || !/^\d{10,13}$/.test(idCard.trim())) throw new AdminError(400, 'Nhập đúng định dạng số CCCD.');
-    if (!validPassword(newPassword) || newPassword.length < 12) throw new AdminError(400, 'Mật khẩu mới cần ít nhất 12 ký tự.');
+    if (!validNewPassword(newPassword)) throw new AdminError(400, `Mật khẩu mới cần ${passwordLengthLabel}.`);
     if (newPassword !== confirmPassword) throw new AdminError(400, 'Hai mật khẩu chưa khớp.');
     const { rows: [protection] } = await db.query(`SELECT EXISTS (
       SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='public.profiles'::regclass
@@ -522,8 +528,9 @@ export function accountRouter() {
   router.post('/password', route(async (req, res, db) => {
     const { profile } = await requireSession(req, db);
     const { oldPassword, newPassword } = req.body;
-    if (!validPassword(oldPassword) || !validPassword(newPassword) || newPassword.length < 12 || oldPassword === newPassword) {
-      throw new AdminError(400, 'Mật khẩu mới phải khác mật khẩu cũ và có ít nhất 12 ký tự.');
+    if (!validNewPassword(newPassword)) throw new AdminError(400, `Mật khẩu mới cần ${passwordLengthLabel}.`);
+    if (!validPassword(oldPassword) || oldPassword === newPassword) {
+      throw new AdminError(400, 'Nhập mật khẩu hiện tại và chọn mật khẩu mới khác mật khẩu hiện tại.');
     }
     const { rows: [value] } = await db.query('SELECT salt, password_hash FROM rental_private.web_credentials WHERE profile_id = $1 FOR UPDATE', [profile.id]);
     if (!value || !(await matches(oldPassword, value.salt, value.password_hash))) throw new AdminError(400, 'Mật khẩu hiện tại không đúng.');

@@ -7,6 +7,7 @@ import type { User } from '../../types';
 import type { ViewingRoom } from './PublicClusterFeed';
 import './AuthPage.css';
 import './AuthRegistration.css';
+import { passwordLengthLabel, passwordMaxLength, passwordMinLength } from '../../../shared/passwordPolicy.mjs';
 import { UserRole } from '../../types';
 import { 
   LogIn, 
@@ -412,7 +413,8 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     <label htmlFor="signup-password">Mật khẩu</label>
                     <div className="relative">
                       <input id="signup-password" type={showRegPassword ? 'text' : 'password'} autoComplete="new-password"
-                        value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder="Ít nhất 8 ký tự" minLength={8} required />
+                        value={regPassword} onChange={(e) => setRegPassword(e.target.value)} placeholder={passwordLengthLabel}
+                        minLength={passwordMinLength} maxLength={passwordMaxLength} required />
                       <button type="button" aria-label={showRegPassword ? 'Ẩn mật khẩu đăng ký' : 'Hiện mật khẩu đăng ký'}
                         aria-controls="signup-password" onClick={() => setShowRegPassword((show) => !show)}>
                         {showRegPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
@@ -423,7 +425,8 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     <label htmlFor="signup-confirm-password">Xác nhận mật khẩu</label>
                     <div className="relative">
                       <input id="signup-confirm-password" ref={confirmPasswordInput} type={showRegConfirmPassword ? 'text' : 'password'}
-                        autoComplete="new-password" value={regConfirmPassword} placeholder="Nhập lại mật khẩu" required
+                        autoComplete="new-password" value={regConfirmPassword} placeholder="Nhập lại mật khẩu"
+                        minLength={passwordMinLength} maxLength={passwordMaxLength} required
                         onChange={(e) => setRegConfirmPassword(e.target.value)} onBlur={() => setConfirmPasswordTouched(true)}
                         aria-invalid={passwordMismatch} aria-describedby={passwordMismatch ? 'signup-password-error' : undefined} />
                       <button type="button" aria-label={showRegConfirmPassword ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
@@ -456,10 +459,12 @@ export const AuthPage: React.FC<{ onViewingRequest: (room: ViewingRoom) => void 
                     <input name="idCard" inputMode="numeric" pattern="[0-9]{10,13}" maxLength={13} autoComplete="off" required />
                   </label>
                   <label>Mật khẩu mới
-                    <input name="newPassword" type="password" autoComplete="new-password" minLength={12} maxLength={200} placeholder="Ít nhất 12 ký tự" required />
+                    <input name="newPassword" type="password" autoComplete="new-password" minLength={passwordMinLength}
+                      maxLength={passwordMaxLength} placeholder={passwordLengthLabel} required />
                   </label>
                   <label>Xác nhận mật khẩu
-                    <input name="confirmPassword" type="password" autoComplete="new-password" minLength={12} maxLength={200} placeholder="Nhập lại mật khẩu" required />
+                    <input name="confirmPassword" type="password" autoComplete="new-password" minLength={passwordMinLength}
+                      maxLength={passwordMaxLength} placeholder="Nhập lại mật khẩu" required />
                   </label>
                 </div>
                 {recoveryError && <p role="alert" className="rounded-xl bg-rose-50 p-2.5 text-sm text-rose-800">{recoveryError}</p>}
