@@ -33,6 +33,7 @@ export interface Room {
   status: 'available' | 'occupied' | 'maintenance';
   currentTenantId?: string;
   currentTenantName?: string;
+  currentTenantPhone?: string;
   doorLockState?: 'locked' | 'unlocked';
   doorPasscode?: string;
   securityStatus: 'secure' | 'warning' | 'tampered';
@@ -139,6 +140,7 @@ export interface IssueTicket {
   createdAt: string;
   resolvedAt?: string;
   landlordNote?: string;
+  hostResponse?: string;
 }
 
 export interface AppNotification {
@@ -178,6 +180,7 @@ export interface LandlordSettings {
   
   // Feature flags controlled by Admin or customized for landlord
   featureFlags?: SystemFeatureFlags;
+  landlordFeatureFlags?: Record<string, SystemFeatureFlags>;
 
   // Pricing configuration
   electricityRate: number; // VNĐ per kWh
@@ -201,6 +204,7 @@ export interface LandlordSettings {
   autoUnlockTime?: string;
   emergencyAlarmActive: boolean;
   emergencyAlarmReason?: string;
+  adminAlarmReason?: string;
   
   // AI Automation settings
   aiAutoBillingEnabled: boolean;
@@ -272,6 +276,7 @@ export interface ComplaintReport {
 export interface SecurityEventLog {
   id: string;
   landlordId: string;
+  roomId?: string;
   targetType: 'main_gate' | 'room_door';
   targetLabel: string;
   action: 'unlock_remote' | 'lock_remote' | 'pin_change' | 'emergency_alarm' | 'admin_override' | 'auto_schedule';

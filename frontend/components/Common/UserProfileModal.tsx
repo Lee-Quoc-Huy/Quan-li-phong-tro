@@ -58,9 +58,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateUserProfile({
+    try {
+      await updateUserProfile({
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim(),
@@ -68,7 +69,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
       houseAddress: currentUser.role === 'landlord' ? houseAddress.trim() : undefined,
       age: age === '' ? undefined : Number(age),
       avatar: avatar.trim(),
-    });
+      });
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Không thể lưu hồ sơ.');
+      return;
+    }
 
     setSuccessMsg('Đã cập nhật thông tin cá nhân thành công!');
     setTimeout(() => {
@@ -234,6 +239,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
               </label>
               <input
                 type="email"
+                readOnly={currentUser.role === 'admin'}
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}

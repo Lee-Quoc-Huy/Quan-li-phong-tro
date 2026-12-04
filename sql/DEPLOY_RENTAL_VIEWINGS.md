@@ -16,7 +16,7 @@
      AND p.role IN ('admin', 'landlord', 'tenant');
    ```
 
-4. Dùng các biến Supabase frontend hiện có và build lại trên Render. Chỉ đưa publishable key hoặc anon key vào frontend. Không cần thêm service role key hay API SMS. Chuông nhận thông báo trong ứng dụng và làm mới mỗi 30 giây.
+4. Dùng các biến Supabase frontend hiện có và build lại trên Render. Chỉ đưa publishable key hoặc anon key vào frontend. Chạy thêm [admin_operations.sql](admin_operations.sql) cho bản cập nhật quản trị. Chuông làm mới mỗi phút khi tab đang hiển thị.
 5. Kiểm tra bằng ít nhất một tài khoản khách thuê, hai chủ trọ và một admin. Đặt lịch phòng trống, kiểm tra chỉ chủ trọ phụ trách thấy số điện thoại, thử duyệt hoặc đề xuất giờ mới và đối chiếu thông báo của khách. Đăng ký chủ trọ mới, xác minh email, kiểm tra admin thấy đầy đủ số điện thoại và tài khoản chỉ hoạt động sau khi duyệt.
 
 Những tài khoản cũ chưa liên kết có thể dùng các mục cũ nhưng không truy cập được lịch hoặc hồ sơ duyệt. Đăng ký mới qua Auth không thu CCCD. Hai nhóm số điện thoại được lưu trong các bảng riêng của tính năng và không có trong API thẻ công khai. Schema cũ vẫn chứa các policy mở cho những bảng nghiệp vụ hiện tại, kể cả bản ghi hồ sơ người dùng. Cần xử lý quyền của schema cũ trước khi sử dụng dữ liệu cá nhân thật trên môi trường công khai. Không chạy lại schema gốc trên dữ liệu đang sử dụng chỉ để cài tính năng này.

@@ -48,16 +48,38 @@ const MainApp: React.FC = () => {
   const [viewing, setViewing] = useState<ViewingRoom | null>(getPendingViewing);
   const [viewingSent, setViewingSent] = useState(false);
   const [alerts, setAlerts] = useState<{ id: string; kind: string; text_body: string; read_at: string | null }[]>([]);
+  const [alarmReason, setAlarmReason] = useState<string | null>(null);
+  type AlertSnapshot = { alerts: typeof alerts; alarmReason: string | null };
 
   React.useEffect(() => {
-    if (!isAuthenticated) { setAlerts([]); return; }
+    if (!isAuthenticated) { setAlerts([]); setAlarmReason(null); return; }
     let cancelled = false;
-    const refresh = () => void rentalRpc<typeof alerts>('rental_alerts').then((items) => {
-      if (!cancelled) setAlerts(items);
-    }).catch(() => {});
-    refresh();
-    const timer = window.setInterval(refresh, 30000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    let running = false;
+    let refreshQueued = false;
+    async function refresh() {
+      if (cancelled || document.hidden) return;
+      if (running) { refreshQueued = true; return; }
+      running = true;
+      try {
+        const snapshot = await rentalRpc<AlertSnapshot>('rental_alert_snapshot');
+        if (!cancelled) { setAlerts(snapshot.alerts); setAlarmReason(snapshot.alarmReason); }
+      } catch {
+        // Keep existing alerts during a transient connection failure.
+      } finally {
+        running = false;
+        if (refreshQueued) { refreshQueued = false; void refresh(); }
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('rental-alerts-refresh', refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('rental-alerts-refresh', refresh);
+    };
   }, [isAuthenticated, currentUser.id]);
 
   function selectViewing(room: ViewingRoom | null) {
@@ -179,10 +201,15 @@ const MainApp: React.FC = () => {
         isOpen={isNotifDrawerOpen}
         onClose={() => setIsNotifDrawerOpen(false)}
         rentalAlerts={alerts}
+        onMarkRentalAlertsRead={async () => {
+          const snapshot = await rentalRpc<AlertSnapshot>('rental_alert_snapshot', { mark_read: true });
+          setAlerts(snapshot.alerts);
+          setAlarmReason(snapshot.alarmReason);
+        }}
         onOpenRentalAlert={(kind) => {
+          if (kind === 'emergency') return;
           setIsNotifDrawerOpen(false);
           setActiveTab(kind === 'application' ? 'approve-landlords' : 'viewings');
-          void rentalRpc<typeof alerts>('rental_alerts', { mark_read: true }).then(setAlerts).catch(() => {});
         }}
       />
       {viewing && currentUser.role === 'tenant' && (
@@ -192,7 +219,7 @@ const MainApp: React.FC = () => {
       )}
 
       {/* Emergency modal if active */}
-      <EmergencyAlertModal />
+      <EmergencyAlertModal systemReason={currentUser.role === 'admin' ? settings.adminAlarmReason : alarmReason} />
 
     </div>
   );

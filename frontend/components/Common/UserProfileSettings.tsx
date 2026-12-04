@@ -165,28 +165,32 @@ export const UserProfileSettings: React.FC = () => {
 
       try {
         const compressed = await compressImage(file, 280, 280, 0.85);
+        await updateUserProfile({ avatar: compressed });
         setAvatar(compressed);
-        // Cập nhật và đồng bộ trực tiếp lên CSDL để tất cả người dùng khác nhìn thấy ngay
-        updateUserProfile({ avatar: compressed });
-        setSuccessMsg('Đã tải ảnh lên từ thiết bị và lưu trực tiếp vào CSDL SQL (Supabase)! Ảnh đã cập nhật vào hồ sơ của bạn.');
+        setSuccessMsg('Đã cập nhật ảnh đại diện.');
         setTimeout(() => setSuccessMsg(null), 3500);
       } catch (err) {
         console.error('Lỗi nén ảnh avatar:', err);
-        alert('Không thể đọc file ảnh! Vui lòng thử lại với ảnh khác.');
+        setProfileError(err instanceof Error ? err.message : 'Không thể cập nhật ảnh đại diện.');
       }
     }
   };
 
-  const handleSelectPreset = (url: string) => {
-    setAvatar(url);
-    updateUserProfile({ avatar: url });
-    setSuccessMsg('Đã chọn ảnh đại diện và lưu trực tiếp vào CSDL SQL!');
-    setTimeout(() => setSuccessMsg(null), 3000);
+  const handleSelectPreset = async (url: string) => {
+    setProfileError(null);
+    try {
+      await updateUserProfile({ avatar: url });
+      setAvatar(url);
+      setSuccessMsg('Đã cập nhật ảnh đại diện.');
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'Không thể cập nhật ảnh đại diện.');
+    }
   };
 
   const [profileError, setProfileError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileError(null);
     setSuccessMsg(null);
@@ -206,16 +210,16 @@ export const UserProfileSettings: React.FC = () => {
       return;
     }
 
-    updateUserProfile({
-      name: name.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      idCard: idCard.trim(),
-      age: age === '' ? undefined : Number(age),
-      avatar: avatar.trim(),
-    });
-
-    setSuccessMsg('Đã cập nhật thông tin cá nhân và lưu vào CSDL SQL thành công!');
+    try {
+      await updateUserProfile({
+        name: name.trim(), email: email.trim(), phone: phone.trim(), idCard: idCard.trim(),
+        age: age === '' ? undefined : Number(age), avatar: avatar.trim(),
+      });
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : 'Không thể lưu hồ sơ.');
+      return;
+    }
+    setSuccessMsg('Đã cập nhật thông tin cá nhân.');
     setTimeout(() => {
       setSuccessMsg(null);
     }, 3000);
@@ -381,6 +385,7 @@ export const UserProfileSettings: React.FC = () => {
               </label>
               <input
                 type="email"
+                readOnly={currentUser.role === 'admin'}
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}

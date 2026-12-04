@@ -18,10 +18,27 @@ interface NotificationDrawerProps {
   onClose: () => void;
   rentalAlerts?: { id: string; kind: string; text_body: string; read_at: string | null }[];
   onOpenRentalAlert?: (kind: string) => void;
+  onMarkRentalAlertsRead?: () => Promise<void>;
 }
 
-export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, onClose, rentalAlerts = [], onOpenRentalAlert }) => {
+export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, onClose, rentalAlerts = [], onOpenRentalAlert, onMarkRentalAlertsRead }) => {
   const { notifications, markNotificationAsRead, markAllNotificationsAsRead } = useRental();
+  const [readError, setReadError] = React.useState('');
+  const [marking, setMarking] = React.useState(false);
+
+  async function markRead(all: boolean) {
+    if (marking) return;
+    setMarking(true);
+    setReadError('');
+    try {
+      if (rentalAlerts.some((item) => !item.read_at)) await onMarkRentalAlertsRead?.();
+      if (all) await markAllNotificationsAsRead();
+    } catch (error) {
+      setReadError(error instanceof Error ? error.message : 'Không thể cập nhật thông báo.');
+    } finally {
+      setMarking(false);
+    }
+  }
 
   if (!isOpen) return null;
 
@@ -63,7 +80,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, 
             </div>
             <div className="flex items-center gap-1">
               <button
-                onClick={markAllNotificationsAsRead}
+                disabled={marking} onClick={() => void markRead(true)}
                 title="Đánh dấu tất cả đã đọc"
                 className="p-1.5 text-xs text-emerald-700 hover:bg-emerald-50 rounded-lg flex items-center gap-1 font-medium"
               >
@@ -81,8 +98,12 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, 
 
           {/* List */}
           <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+            {readError && <p role="alert" className="text-sm text-rose-700">{readError}</p>}
             {rentalAlerts.map((item) => <button type="button" key={item.id}
-              onClick={() => onOpenRentalAlert?.(item.kind)}
+              disabled={marking} onClick={async () => {
+                await markRead(false);
+                onOpenRentalAlert?.(item.kind);
+              }}
               className={`block w-full rounded-xl border border-slate-200 p-3 text-left text-sm ${item.read_at ? 'bg-white' : 'bg-emerald-50'}`}>
               {item.text_body}
             </button>)}
@@ -95,7 +116,11 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, 
               notifications.map((notif) => (
                 <div
                   key={notif.id}
-                  onClick={() => markNotificationAsRead(notif.id)}
+                  onClick={async () => {
+                    setReadError('');
+                    try { await markNotificationAsRead(notif.id); }
+                    catch (error) { setReadError(error instanceof Error ? error.message : 'Không thể cập nhật thông báo.'); }
+                  }}
                   className={`p-3 rounded-xl border transition-all cursor-pointer relative ${
                     notif.isRead
                       ? 'bg-slate-50/60 border-slate-200/60 opacity-75'

@@ -1,11 +1,16 @@
 import React from 'react';
 import { useRental } from '../../context/RentalContext';
-import { ShieldAlert, AlertTriangle, PhoneCall, Volume2, X } from 'lucide-react';
+import { ShieldAlert, AlertTriangle, Volume2 } from 'lucide-react';
 
-export const EmergencyAlertModal: React.FC = () => {
+export const EmergencyAlertModal: React.FC<{ systemReason?: string | null }> = ({ systemReason }) => {
   const { settings, dismissEmergencyAlarm, currentUser } = useRental();
 
-  if (!settings.emergencyAlarmActive) return null;
+  const [acknowledged, setAcknowledged] = React.useState<string>();
+  const [error, setError] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const reason = systemReason || settings.emergencyAlarmReason;
+  const canDismiss = systemReason ? currentUser.role === 'admin' : currentUser.role === 'landlord';
+  if ((!systemReason && !settings.emergencyAlarmActive) || (!canDismiss && acknowledged === (reason || 'alarm'))) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in zoom-in-95 duration-200">
@@ -20,7 +25,7 @@ export const EmergencyAlertModal: React.FC = () => {
             <div className="text-[10px] font-bold tracking-wider text-rose-600 uppercase">
               Cảnh Báo An Ninh Khẩn Cấp
             </div>
-            <h3 className="text-lg font-bold text-slate-900">Báo Động Dãy Trọ Được Kích Hoạt</h3>
+            <h3 className="text-lg font-bold text-slate-900">{systemReason ? 'Báo động toàn hệ thống' : 'Báo động dãy trọ'}</h3>
           </div>
         </div>
 
@@ -29,17 +34,11 @@ export const EmergencyAlertModal: React.FC = () => {
             <AlertTriangle className="w-4 h-4 text-rose-600" /> Lý do cảnh báo:
           </div>
           <p className="text-xs text-slate-700 leading-relaxed">
-            {settings.emergencyAlarmReason || 'Phát hiện sự cố an ninh hoặc khẩn cấp tại khu nhà trọ. Vui lòng kiểm tra khóa cửa và giữ trật tự an toàn!'}
+            {reason || 'Phát hiện sự cố an ninh hoặc khẩn cấp tại khu nhà trọ. Vui lòng kiểm tra khóa cửa và giữ trật tự an toàn!'}
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 text-xs">
-          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
-            <span className="text-slate-500">Hotline Chủ trọ:</span>
-            <div className="font-bold text-slate-800 flex items-center gap-1">
-              <PhoneCall className="w-3.5 h-3.5 text-emerald-600" /> 0918 293 847
-            </div>
-          </div>
+        <div className="text-xs">
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
             <span className="text-slate-500">Công an / Cấp cứu:</span>
             <div className="font-bold text-rose-600">113 / 115</div>
@@ -48,9 +47,17 @@ export const EmergencyAlertModal: React.FC = () => {
 
         {/* Buttons */}
         <div className="pt-2">
-          {currentUser.role === 'landlord' || currentUser.role === 'admin' ? (
+          {error && <p role="alert" className="mb-2 text-sm text-rose-700">{error}</p>}
+          {canDismiss ? (
             <button
-              onClick={dismissEmergencyAlarm}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError('');
+                try { await dismissEmergencyAlarm(); }
+                catch (problem) { setError(problem instanceof Error ? problem.message : 'Không thể tắt báo động.'); }
+                finally { setBusy(false); }
+              }}
               type="button"
               className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-2"
             >
@@ -59,7 +66,7 @@ export const EmergencyAlertModal: React.FC = () => {
             </button>
           ) : (
             <button
-              onClick={dismissEmergencyAlarm}
+              onClick={() => setAcknowledged(reason || 'alarm')}
               type="button"
               className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-all"
             >

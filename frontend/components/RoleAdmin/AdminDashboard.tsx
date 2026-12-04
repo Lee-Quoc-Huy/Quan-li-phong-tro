@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRental } from '../../context/RentalContext';
-import { ADMIN_USER } from '../../mockData';
+import { ADMIN_USER, DEFAULT_FEATURE_FLAGS } from '../../mockData';
 import { SystemFeatureFlags } from '../../types';
 import { 
   Shield, 
@@ -49,7 +49,6 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
     securityLogs, 
     settings, 
     updateFeatureFlags,
-    getFeatureFlagsForLandlord,
     triggerEmergencyAlarm, 
     dismissEmergencyAlarm,
     toggleUserLock,
@@ -75,21 +74,51 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
   // Selected landlord for feature flags tab
   const [selectedLandlordId, setSelectedLandlordId] = useState<string>('');
 
-  // Auto select first landlord if available and none selected
-  const activeLandlord = landlords.find((l) => l.id === selectedLandlordId) || landlords[0];
-  const activeLandlordId = activeLandlord ? activeLandlord.id : (settings.landlordId || 'default_host');
+  const activeLandlord = landlords.find((landlord) => landlord.id === selectedLandlordId);
+  const activeLandlordId = activeLandlord?.id ?? '';
+  const [savedFlags, setSavedFlags] = useState<{ target: string; values: Partial<SystemFeatureFlags> }>();
+  const flags = { ...DEFAULT_FEATURE_FLAGS, ...(savedFlags?.target === activeLandlordId ? savedFlags.values : {}) };
+  const [actionError, setActionError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
 
-  // Active feature flags for selected landlord
-  const flags: SystemFeatureFlags = getFeatureFlagsForLandlord(activeLandlordId);
+  async function runAction(action: () => Promise<unknown>, success: string) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setActionError('');
+    setStatusMessage(null);
+    try {
+      await action();
+      setStatusMessage(success);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Thao tác chưa hoàn tất. Vui lòng kiểm tra lại.');
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
 
-  const handleToggle = (key: keyof SystemFeatureFlags) => {
-    const updatedValue = !flags[key];
-    updateFeatureFlags({ [key]: updatedValue }, activeLandlordId);
-    const targetName = activeLandlord ? activeLandlord.name : 'Chủ trọ';
-    setStatusMessage(`Đã ${updatedValue ? 'BẬT' : 'TẮT'} tính năng cho "${targetName}" thành công!`);
-    setTimeout(() => setStatusMessage(null), 3000);
-  };
+  useEffect(() => {
+    if (activeTab !== 'features' || !isSupabaseConnected) return;
+    let cancelled = false;
+    setActionError('');
+    setSavedFlags(undefined);
+    void updateFeatureFlags({}, activeLandlordId || undefined).then((values) => {
+      if (!cancelled) setSavedFlags({ target: activeLandlordId, values });
+    }).catch((error: Error) => {
+      if (!cancelled) setActionError(error.message);
+    });
+    return () => { cancelled = true; };
+  }, [activeLandlordId, activeTab, isSupabaseConnected, updateFeatureFlags]);
 
+  const featureActionsDisabled = busy || savedFlags?.target !== activeLandlordId;
+  const saveFlags = (changes: Partial<SystemFeatureFlags>) => void runAction(async () => {
+    const values = await updateFeatureFlags(changes, activeLandlordId || undefined);
+    setSavedFlags({ target: activeLandlordId, values });
+  }, 'Đã lưu cấu hình tính năng trên Supabase.');
+
+  const handleToggle = (key: keyof SystemFeatureFlags) => saveFlags({ [key]: !flags[key] });
   const applyPreset = (type: 'all' | 'starter' | 'security_only') => {
     let presetFlags: Partial<SystemFeatureFlags> = {};
     if (type === 'all') {
@@ -127,10 +156,7 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
       };
     }
 
-    updateFeatureFlags(presetFlags, activeLandlordId);
-    const targetName = activeLandlord ? activeLandlord.name : 'Chủ trọ';
-    setStatusMessage(`Đã áp dụng mẫu cấu hình tính năng cho "${targetName}"!`);
-    setTimeout(() => setStatusMessage(null), 3000);
+    saveFlags(presetFlags);
   };
 
   const featureList: Array<{
@@ -243,18 +269,18 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
             <Database className="size-3.5" aria-hidden="true" /> Mã SQL
           </button>
 
-          {settings.emergencyAlarmActive ? (
+          {settings.adminAlarmReason ? (
             <button
-              onClick={dismissEmergencyAlarm}
+              disabled={busy} onClick={() => void runAction(dismissEmergencyAlarm, 'Đã tắt báo động toàn hệ thống.')}
               className="min-h-11 rounded-xl bg-slate-100 px-3.5 text-xs font-bold text-slate-800 hover:bg-slate-200"
             >
               Tắt Báo Động
             </button>
           ) : (
             <button
-              onClick={() => {
+              disabled={busy} onClick={() => {
                 const text = window.prompt('Nhập lý do kích hoạt báo động toàn hệ thống:', 'Cảnh báo an ninh toàn khu vực từ Ban Quản Trị!');
-                if (text) triggerEmergencyAlarm(text);
+                if (text?.trim()) void runAction(() => triggerEmergencyAlarm(text), 'Đã gửi báo động toàn hệ thống.');
               }}
               className="flex min-h-11 items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 text-xs font-bold text-white hover:bg-rose-800"
             >
@@ -264,6 +290,8 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
         </div>
       </header>
 
+      {busy && <p role="status" className="text-sm text-slate-600">Đang cập nhật Supabase…</p>}
+      {actionError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{actionError}</p>}
       {statusMessage && (
         <div className="p-3.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 text-xs flex items-center gap-2 animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
@@ -396,23 +424,23 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
                 <h2 id="admin-feature-title" className="text-xl font-bold tracking-tight text-emerald-950">Tính năng cho chủ trọ</h2>
                 <p className="mt-1 text-sm text-slate-600">{activeLandlord
                   ? 'Chọn chủ trọ để điều chỉnh quyền sử dụng.'
-                  : 'Chưa có chủ trọ. Các thiết lập bên dưới áp dụng cho cấu hình mặc định.'}</p>
+                  : 'Các thiết lập bên dưới áp dụng cho cấu hình mặc định.'}</p>
               </div>
-              {activeLandlord && (
+              {landlords.length > 0 && (
                 <label className="grid min-w-0 gap-1 text-xs font-semibold text-slate-700">
                   Áp dụng cho
-                  <select value={activeLandlordId} onChange={(event) => setSelectedLandlordId(event.target.value)}
+                  <select disabled={busy} value={activeLandlordId} onChange={(event) => setSelectedLandlordId(event.target.value)}
                     className="min-h-11 max-w-64 rounded-xl border border-emerald-950/15 bg-white px-3 text-sm text-emerald-950">
-                    {landlords.map((landlord) => <option key={landlord.id} value={landlord.id}>{landlord.name}</option>)}
+                    <option value="">Mặc định hệ thống</option>{landlords.map((landlord) => <option key={landlord.id} value={landlord.id}>{landlord.name}</option>)}
                   </select>
-                  <span className="text-slate-600">Mã kết nối: {activeLandlord.hostCode || settings.hostCode}</span>
+                  {activeLandlord && <span className="text-slate-600">Mã kết nối: {activeLandlord.hostCode || settings.hostCode}</span>}
                 </label>
               )}
             </div>
             <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Cài đặt nhanh">
-              <button type="button" onClick={() => applyPreset('all')} className="min-h-11 rounded-xl border border-emerald-950/10 bg-emerald-50 px-3 text-sm font-semibold text-emerald-900 hover:bg-emerald-100">Gói đầy đủ</button>
-              <button type="button" onClick={() => applyPreset('starter')} className="min-h-11 rounded-xl border border-emerald-950/10 bg-stone-50 px-3 text-sm font-semibold text-emerald-900 hover:bg-stone-100">Gói cơ bản</button>
-              <button type="button" onClick={() => applyPreset('security_only')} className="min-h-11 rounded-xl border border-amber-200 bg-amber-50 px-3 text-sm font-semibold text-amber-900 hover:bg-amber-100">Gói an ninh</button>
+              <button type="button" disabled={featureActionsDisabled} onClick={() => applyPreset('all')} className="min-h-11 rounded-xl border border-emerald-950/10 bg-emerald-50 px-3 text-sm font-semibold text-emerald-900 hover:bg-emerald-100">Gói đầy đủ</button>
+              <button type="button" disabled={featureActionsDisabled} onClick={() => applyPreset('starter')} className="min-h-11 rounded-xl border border-emerald-950/10 bg-stone-50 px-3 text-sm font-semibold text-emerald-900 hover:bg-stone-100">Gói cơ bản</button>
+              <button type="button" disabled={featureActionsDisabled} onClick={() => applyPreset('security_only')} className="min-h-11 rounded-xl border border-amber-200 bg-amber-50 px-3 text-sm font-semibold text-amber-900 hover:bg-amber-100">Gói an ninh</button>
             </div>
 
           {/* Features Grid */}
@@ -455,7 +483,7 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
                       role="switch"
                       aria-label={feat.name}
                       aria-checked={isEnabled}
-                      onClick={() => handleToggle(feat.key)}
+                      disabled={featureActionsDisabled} onClick={() => handleToggle(feat.key)}
                       className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 before:absolute before:-inset-y-3 before:inset-x-0 ${
                         isEnabled ? 'bg-teal-600' : 'bg-slate-300'
                       }`}
@@ -500,11 +528,11 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
               />
 
               <button
-                onClick={() => {
-                  if (window.confirm('CẢNH BÁO QUAN TRỌNG:\n\nBạn có chắc chắn muốn XÓA TẤT CẢ các tài khoản (Chủ trọ, Khách thuê) trong hệ thống không?\n\nChỉ duy nhất tài khoản Quản Trị Viên (Admin) sẽ được giữ lại. Mọi dữ liệu phòng trọ và tài khoản liên quan sẽ bị xóa sạch.')) {
-                    deleteAllNonAdminUsers();
-                    setStatusMessage('Đã xóa toàn bộ tất cả tài khoản thành công! Chỉ giữ lại tài khoản Admin.');
-                    setTimeout(() => setStatusMessage(null), 4000);
+                disabled={busy} onClick={() => {
+                  if (window.confirm('CẢNH BÁO QUAN TRỌNG:\n\nBạn có chắc chắn muốn XÓA TẤT CẢ các tài khoản (Chủ trọ, Khách thuê) trong hệ thống không?\n\nGiữ lại các tài khoản quản trị viên. Dãy trọ, phòng, hợp đồng, hóa đơn, lịch xem và hồ sơ chờ duyệt sẽ bị xóa.')) {
+                    if (window.prompt('Nhập XÓA TẤT CẢ để xác nhận.') === 'XÓA TẤT CẢ') {
+                      void runAction(deleteAllNonAdminUsers, 'Đã xóa dữ liệu nhà trọ và giữ lại các quản trị viên.');
+                    }
                   }
                 }}
                 className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1.5 shadow-xs shrink-0"
@@ -627,10 +655,8 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
                           </span>
 
                           <button
-                            onClick={() => {
-                              toggleUserLock(l.id);
-                              setStatusMessage(`Đã ${l.status === 'locked' ? 'mở khóa' : 'khóa'} tài khoản ${l.name}!`);
-                              setTimeout(() => setStatusMessage(null), 3000);
+                            disabled={busy} onClick={() => {
+                              void runAction(() => toggleUserLock(l.id), 'Đã cập nhật trạng thái tài khoản.');
                             }}
                             className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
                               l.status === 'locked'
@@ -642,11 +668,9 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
                           </button>
 
                           <button
-                            onClick={() => {
+                            disabled={busy} onClick={() => {
                               if (window.confirm(`XÁC NHẬN XÓA TÀI KHOẢN CHỦ TRỌ:\n\nBạn có chắc chắn muốn xóa vĩnh viễn chủ trọ "${l.name}" (${l.phone}) khỏi hệ thống không?`)) {
-                                deleteUser(l.id);
-                                setStatusMessage(`Đã xóa vĩnh viễn tài khoản ${l.name}!`);
-                                setTimeout(() => setStatusMessage(null), 3000);
+                                void runAction(() => deleteUser(l.id), 'Đã xóa tài khoản và dữ liệu liên quan.');
                               }
                             }}
                             className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white border border-rose-200 transition-colors flex items-center gap-1"
@@ -697,10 +721,8 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
 
                                   <div className="flex items-center gap-1.5 shrink-0">
                                     <button
-                                      onClick={() => {
-                                        toggleUserLock(t.id);
-                                        setStatusMessage(`Đã ${t.status === 'locked' ? 'mở khóa' : 'khóa'} tài khoản ${t.name}!`);
-                                        setTimeout(() => setStatusMessage(null), 3000);
+                                      disabled={busy} onClick={() => {
+                                        void runAction(() => toggleUserLock(t.id), 'Đã cập nhật trạng thái tài khoản.');
                                       }}
                                       className={`px-2 py-1 rounded text-[11px] font-semibold border transition-colors ${
                                         t.status === 'locked'
@@ -712,11 +734,9 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
                                     </button>
 
                                     <button
-                                      onClick={() => {
+                                      disabled={busy} onClick={() => {
                                         if (window.confirm(`Xóa vĩnh viễn khách thuê "${t.name}" (${t.phone})?`)) {
-                                          deleteUser(t.id);
-                                          setStatusMessage(`Đã xóa tài khoản ${t.name}!`);
-                                          setTimeout(() => setStatusMessage(null), 3000);
+                                          void runAction(() => deleteUser(t.id), 'Đã xóa tài khoản và dữ liệu liên quan.');
                                         }
                                       }}
                                       className="p-1 rounded bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white border border-rose-200 transition-colors"
@@ -795,10 +815,8 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
 
                         <div className="flex items-center gap-2 self-end sm:self-center">
                           <button
-                            onClick={() => {
-                              toggleUserLock(u.id);
-                              setStatusMessage(`Đã ${u.status === 'locked' ? 'mở khóa' : 'khóa'} tài khoản ${u.name}!`);
-                              setTimeout(() => setStatusMessage(null), 3000);
+                            disabled={busy} onClick={() => {
+                              void runAction(() => toggleUserLock(u.id), 'Đã cập nhật trạng thái tài khoản.');
                             }}
                             className={`px-3 py-1 rounded-lg text-xs font-semibold border transition-colors ${
                               u.status === 'locked'
@@ -810,11 +828,9 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
                           </button>
 
                           <button
-                            onClick={() => {
+                            disabled={busy} onClick={() => {
                               if (window.confirm(`Xác nhận xóa tài khoản "${u.name}" (${u.phone})?`)) {
-                                deleteUser(u.id);
-                                setStatusMessage(`Đã xóa vĩnh viễn tài khoản ${u.name}!`);
-                                setTimeout(() => setStatusMessage(null), 3000);
+                                void runAction(() => deleteUser(u.id), 'Đã xóa tài khoản và dữ liệu liên quan.');
                               }
                             }}
                             className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 hover:bg-rose-600 hover:text-white border border-rose-200 transition-colors flex items-center gap-1"
@@ -865,9 +881,9 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
                   {c.status !== 'resolved' && (
                     <div className="pt-2 flex justify-end">
                       <button
-                        onClick={() => {
+                        disabled={busy} onClick={() => {
                           const resp = window.prompt('Nhập phản hồi từ Admin:', 'Ban quản trị đã tiếp nhận và giải quyết xong.');
-                          if (resp) resolveComplaint(c.id, resp);
+                          if (resp?.trim()) void runAction(() => resolveComplaint(c.id, resp), 'Đã lưu phản hồi khiếu nại.');
                         }}
                         className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs"
                       >
@@ -890,23 +906,19 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
               Công Cụ Đặt Lại & Bảo Trì Hệ Thống
             </h2>
             <p className="text-slate-500 leading-relaxed">
-              Xóa sạch toàn bộ dữ liệu tạm trên trình duyệt và đưa hệ thống về trạng thái sạch sẽ ban đầu. Tài khoản Admin gốc (<code className="text-teal-700 font-bold font-mono">admin@gmail.com</code>) sẽ luôn được bảo tồn.
+              Xóa bộ nhớ đệm trên trình duyệt này và tải lại dữ liệu từ Supabase.
             </p>
           </div>
 
           <div className="pt-3">
             <button
-              onClick={() => {
-                if (window.confirm('Khôi phục toàn bộ hệ thống về trạng thái ban đầu?')) {
-                  resetAllData();
-                  setStatusMessage('Đã đặt lại dữ liệu hệ thống thành công!');
-                  setTimeout(() => setStatusMessage(null), 3000);
-                }
+              disabled={busy} onClick={() => {
+                if (window.confirm('Xóa bộ nhớ đệm trên trình duyệt này và tải lại trang?')) resetAllData();
               }}
               className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold inline-flex items-center gap-2 transition-colors"
             >
               <RefreshCw className="w-4 h-4 text-teal-400" />
-              <span>Khôi Phục Dữ Liệu Về Mặc Định</span>
+              <span>Xóa bộ nhớ đệm</span>
             </button>
           </div>
         </div>
@@ -971,15 +983,15 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText('-- Xem toàn bộ 16 bảng trong file /sql/supabase_schema.sql');
+                  disabled={busy} onClick={() => void runAction(async () => {
+                    await navigator.clipboard.writeText('sql/supabase_schema.sql\nsql/rental_viewings.sql\nsql/admin_operations.sql');
                     setCopiedSql(true);
                     setTimeout(() => setCopiedSql(false), 2000);
-                  }}
+                  }, 'Đã sao chép đường dẫn các tệp SQL.')}
                   className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5"
                 >
                   {copiedSql ? <Check className="w-3.5 h-3.5" /> : <CreditCard className="w-3.5 h-3.5" />}
-                  <span>{copiedSql ? 'Đã sao chép!' : 'Sao chép thông tin'}</span>
+                  <span>{copiedSql ? 'Đã sao chép!' : 'Sao chép đường dẫn SQL'}</span>
                 </button>
                 <button
                   type="button"
