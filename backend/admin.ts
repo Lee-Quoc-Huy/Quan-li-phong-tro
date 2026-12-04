@@ -7,6 +7,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
+import { readAdminAnalytics } from './adminAnalytics';
 
 const hashPassword = promisify(scrypt);
 const sessionAge = 8 * 60 * 60 * 1000;
@@ -125,6 +126,9 @@ async function createSession(db: PoolClient, profileId: string, res: Response) {
 }
 
 export function accountRouter() {
+  let operationalErrors = 0;
+  let uploadErrors = 0;
+  const uploadReports = new Map<string, number>();
   const router = Router();
   const pool = adminPool();
   pool?.on('error', (error) => console.error('Admin database connection closed:', (error as { code?: string }).code));
@@ -158,6 +162,7 @@ export function accountRouter() {
         await db?.query('ROLLBACK').catch(() => {});
         if (error instanceof AdminError) { res.status(error.status).json({ message: error.message }); return; }
         const problem = error as { code?: string; message?: string };
+        if (problem.code !== '42501' && problem.code !== 'P0001') operationalErrors++;
         console.error('Admin operation failed:', problem.code || 'database unavailable');
         const details = problem.code === 'P0001' ? problem.message : undefined;
         res.status(problem.code === '42501' ? 401 : 503).json({ message: details || 'Không thể hoàn tất thao tác quản trị trên cơ sở dữ liệu.' });
@@ -174,6 +179,28 @@ export function accountRouter() {
     if (!profile) throw new AdminError(401, 'Phiên đăng nhập đã hết hạn.');
     return { hash, profile };
   }
+
+  router.get('/admin-analytics', route(async (req, _res, db) => {
+    const { profile } = await requireSession(req, db);
+    if (profile.role !== 'admin') throw new AdminError(403, 'Mục thống kê chỉ dành cho quản trị viên.');
+    const days = Number(req.query.days ?? 30);
+    if (![7, 30, 90].includes(days)) throw new AdminError(400, 'Khoảng thời gian không hợp lệ.');
+    return { data: { ...await readAdminAnalytics(db, days), operationalErrors, uploadErrors } };
+  }));
+
+  router.post('/upload-failure', route(async (req, _res, db) => {
+    const { profile } = await requireSession(req, db);
+    if (profile.role !== 'landlord') throw new AdminError(403, 'Thao tác chỉ dành cho chủ trọ.');
+    const now = Date.now();
+    for (const [id, timestamp] of uploadReports) {
+      if (now - timestamp >= 60_000) uploadReports.delete(id);
+    }
+    if (!uploadReports.has(profile.id) && uploadReports.size < 1000) {
+      uploadReports.set(profile.id, now);
+      uploadErrors++;
+    }
+    return { data: null };
+  }));
 
   const contractFields = `SELECT h.*, h.ngay_bat_dau::text AS start_iso, h.ngay_ket_thuc::text AS end_iso, h.ma_chu_tro AS owner_id, r.so_phong
     FROM public.hop_dong_thue h LEFT JOIN public.phong r ON r.ma_phong = h.ma_phong`;
@@ -501,6 +528,15 @@ export function accountRouter() {
     const params = keys.map((_, index) => '$' + (index + 1));
     await db.query("SELECT set_config('wldt.web_session', $1, true)", [hash]);
     const { rows: [result] } = await db.query(`SELECT public.${name}(${params.join(', ')}) AS data`, args);
+    if (['rental_admin_remove', 'rental_admin_account_status', 'rental_landlord_requests'].includes(name)
+      && (name !== 'rental_landlord_requests' || args[0] !== null)) {
+      const { rows: [log] } = await db.query("SELECT to_regclass('rental_private.admin_activity') IS NOT NULL AS ready");
+      if (log.ready) {
+        const action = name === 'rental_landlord_requests' ? (args[1] ? 'approve' : 'reject')
+          : name === 'rental_admin_remove' ? (args[1] ? 'delete_all' : 'delete') : args[1] === 'locked' ? 'lock' : 'unlock';
+        await db.query('INSERT INTO rental_private.admin_activity(actor_id,action,target) VALUES ($1,$2,$3)', [profile.id, action, args[0]]);
+      }
+    }
     return { data: result.data };
   }));
   return router;

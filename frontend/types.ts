@@ -25,6 +25,7 @@ export interface User {
 export interface Room {
   id: string;
   landlordId: string;
+  clusterId?: string;
   roomNumber: string; // e.g. "Phòng 201"
   floor: number;
   areaM2: number;

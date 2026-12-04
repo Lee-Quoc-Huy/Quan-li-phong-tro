@@ -435,6 +435,7 @@ export async function fetchRoomsFromSupabase(): Promise<Room[] | null> {
         return {
           ...detail,
           id: row.ma_phong,
+          clusterId: row.ma_khu ?? undefined,
           landlordId: detail.landlordId || row.ma_chu_tro || '',
           roomNumber: detail.roomNumber || row.so_phong,
           areaM2: Number(detail.areaM2 ?? row.dien_tich ?? 20),
@@ -450,6 +451,7 @@ export async function fetchRoomsFromSupabase(): Promise<Room[] | null> {
       const floorMatch = String(row.loai_phong || '').match(/\d+/);
       return {
         id: row.ma_phong,
+        clusterId: row.ma_khu ?? undefined,
         landlordId: row.ma_chu_tro || '',
         roomNumber: row.so_phong,
         floor: floorMatch ? Number(floorMatch[0]) : 1,

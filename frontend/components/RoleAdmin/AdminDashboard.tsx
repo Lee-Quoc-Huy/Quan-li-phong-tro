@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRental } from '../../context/RentalContext';
-import { ADMIN_USER, DEFAULT_FEATURE_FLAGS } from '../../mockData';
-import { SystemFeatureFlags } from '../../types';
+import { DEFAULT_FEATURE_FLAGS } from '../../mockData';
+import type { Room, SystemFeatureFlags, User } from '../../types';
+import { AdminAnalytics, type AnalyticsCluster } from './AdminAnalytics';
 import { 
   Shield, 
   Users, 
@@ -41,8 +42,8 @@ import {
 export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOpenApprovals }) => {
   const { 
     users, 
+    currentUser,
     rooms, 
-    contracts = [],
     invoices, 
     issues, 
     complaints,
@@ -59,14 +60,31 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
     isSupabaseConnected 
   } = useRental();
 
-  const [activeTab, setActiveTab] = useState<'features' | 'users' | 'complaints' | 'system'>('features');
+  const [activeTab, setActiveTab] = useState<'overview' | 'features' | 'users' | 'complaints' | 'system'>('overview');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [searchUser, setSearchUser] = useState('');
+  const [accountRole, setAccountRole] = useState('');
+  const [accountStatus, setAccountStatus] = useState('');
+  const [accountLandlord, setAccountLandlord] = useState('');
+  const [accountCluster, setAccountCluster] = useState('');
+  const [analyticsClusters, setAnalyticsClusters] = useState<AnalyticsCluster[]>([]);
   const [showSqlModal, setShowSqlModal] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
 
   const landlords = users.filter((u) => u.role === 'landlord');
   const tenants = users.filter((u) => u.role === 'tenant');
+  const roomById = new Map<string, Room>(rooms.map((room: Room) => [room.id, room]));
+  const tenantOwner = (tenant: User) => tenant.landlordId || roomById.get(tenant.roomId ?? '')?.landlordId;
+  const search = searchUser.trim().toLocaleLowerCase('vi');
+  const matches = (user: User) => (!accountStatus || user.status === accountStatus)
+    && [user.name, user.email, user.phone, user.hostCode, user.houseName].some((text) => (text ?? '').toLocaleLowerCase('vi').includes(search));
+  const selectedCluster = analyticsClusters.find((cluster) => cluster.id === accountCluster);
+  const visibleLandlords = landlords.filter((landlord: User) => (!accountLandlord || landlord.id === accountLandlord)
+    && (!selectedCluster || landlord.id === selectedCluster.landlordId));
+  const clusterTenants = tenants.filter((tenant: User) => !selectedCluster || roomById.get(tenant.roomId ?? '')?.clusterId === selectedCluster.id);
+  const accountMatchCount = (accountRole === 'tenant' ? 0 : visibleLandlords.filter(matches).length)
+    + (accountRole === 'landlord' ? 0 : clusterTenants.filter((tenant: User) => matches(tenant)
+      && (accountLandlord === 'unassigned' ? !tenantOwner(tenant) : !accountLandlord || tenantOwner(tenant) === accountLandlord)).length);
   const nonAdminCount = landlords.length + tenants.length;
   const displayRooms = landlords.length === 0 ? [] : rooms.filter((r) => landlords.some((l) => l.id === r.landlordId));
   const totalVolume = invoices.reduce((acc, i) => acc + i.totalAmount, 0);
@@ -300,7 +318,7 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
       )}
 
       {/* Metric Cards */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {activeTab !== 'overview' && <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         
         <div className="min-w-0 space-y-2 rounded-2xl border border-emerald-950/10 bg-white p-3 shadow-2xs sm:p-4">
           <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
@@ -358,10 +376,14 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
           </div>
         </div>
 
-      </div>
+      </div>}
 
       {/* Main Tabs Navigation */}
       <div className="flex border-b border-slate-200 gap-2 overflow-x-auto text-xs font-bold">
+        <button type="button" aria-pressed={activeTab === 'overview'} onClick={() => setActiveTab('overview')}
+          className={`min-h-11 whitespace-nowrap border-b-2 px-3.5 ${activeTab === 'overview' ? 'border-teal-600 text-teal-800' : 'border-transparent text-slate-600'}`}>
+          Tổng quan
+        </button>
         <button
           onClick={() => setActiveTab('features')}
           className={`pb-3 px-3.5 border-b-2 transition-all flex items-center gap-2 whitespace-nowrap ${
@@ -415,6 +437,11 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
       </div>
 
       {/* TAB 1: FEATURE TOGGLES MANAGEMENT */}
+      {activeTab === 'overview' && <AdminAnalytics onOpenApprovals={onOpenApprovals} onOpenComplaints={() => setActiveTab('complaints')}
+        onLoadClusters={setAnalyticsClusters} onOpenAccounts={(landlord, cluster) => {
+          setAccountLandlord(cluster ? '' : landlord ?? ''); setAccountCluster(cluster ?? '');
+          setAccountRole(''); setAccountStatus(''); setSearchUser(''); setActiveTab('users');
+        }} />}
       {activeTab === 'features' && (
         <div className="space-y-6">
           
@@ -521,7 +548,8 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <input
                 type="text"
-                placeholder="Tìm theo tên, SĐT, CCCD, Mã dãy trọ..."
+                aria-label="Tìm tài khoản"
+                placeholder="Tên, email, số điện thoại, mã dãy…"
                 value={searchUser}
                 onChange={(e) => setSearchUser(e.target.value)}
                 className="px-3.5 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500 w-full sm:w-64"
@@ -553,16 +581,16 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <div className="flex items-center gap-3">
-                <img src={ADMIN_USER.avatar} alt="Admin" className="w-11 h-11 rounded-xl object-cover border-2 border-teal-400" />
+                <img src={currentUser.avatar} alt="" className="w-11 h-11 rounded-xl object-cover border-2 border-teal-400" />
                 <div>
                   <div className="font-bold text-sm text-white flex items-center gap-2">
-                    Lê Quốc Huy (Admin)
+                    {currentUser.name}
                     <span className="px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-300 text-[10px] font-mono font-bold border border-teal-500/40">
-                      admin@gmail.com
+                      {currentUser.email}
                     </span>
                   </div>
                   <div className="text-xs text-slate-400 mt-0.5">
-                    SĐT: 0918889999 • CCCD: 001200000001 • Quyền hạn: Toàn quyền quản trị hệ thống
+                    SĐT: {currentUser.phone || 'Chưa cập nhật'} · Quản trị viên
                   </div>
                 </div>
               </div>
@@ -574,6 +602,24 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
           </div>
 
           {/* GROUP 2: LANDLORDS & THEIR DIRECT TENANTS */}
+          <div className="grid gap-2 sm:grid-cols-3">
+            <select aria-label="Lọc vai trò" value={accountRole} onChange={(e) => setAccountRole(e.target.value)} className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <option value="">Mọi vai trò</option><option value="landlord">Chủ trọ</option><option value="tenant">Khách thuê</option>
+            </select>
+            <select aria-label="Lọc trạng thái" value={accountStatus} onChange={(e) => setAccountStatus(e.target.value)} className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <option value="">Mọi trạng thái</option><option value="active">Hoạt động</option><option value="pending_approval">Chờ duyệt</option><option value="locked">Đã khóa</option><option value="rejected">Từ chối</option>
+            </select>
+            <select aria-label="Lọc dãy trọ" value={accountCluster || accountLandlord} onChange={(e) => {
+              const value = e.target.value;
+              setAccountCluster(analyticsClusters.some((cluster) => cluster.id === value) ? value : '');
+              setAccountLandlord(value === 'unassigned' || landlords.some((owner: User) => owner.id === value) ? value : '');
+            }} className="min-h-11 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-sm">
+              <option value="">Mọi dãy trọ</option><option value="unassigned">Chưa thuộc dãy</option>
+              {accountLandlord && accountLandlord !== 'unassigned' && <option value={accountLandlord}>{landlords.find((owner) => owner.id === accountLandlord)?.name || 'Chủ trọ đã chọn'}</option>}
+              {analyticsClusters.filter((cluster) => cluster.landlordId).map((cluster) => <option key={cluster.id} value={cluster.id}>{cluster.name}</option>)}
+            </select>
+          </div>
+          <p role="status" className="text-sm text-slate-600">{accountMatchCount ? `${accountMatchCount} tài khoản khớp bộ lọc` : 'Không có tài khoản khớp bộ lọc.'}</p>
           <div className="space-y-4">
             <div className="flex items-center justify-between px-1">
               <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
@@ -588,41 +634,12 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
                 <div>Chưa có chủ trọ nào đăng ký trên hệ thống.</div>
               </div>
             ) : (
-              landlords
-                .filter(l => 
-                  !searchUser || 
-                  l.name.toLowerCase().includes(searchUser.toLowerCase()) || 
-                  l.phone.includes(searchUser) ||
-                  (l.email && l.email.toLowerCase().includes(searchUser.toLowerCase())) ||
-                  (l.hostCode && l.hostCode.toLowerCase().includes(searchUser.toLowerCase()))
-                )
+              visibleLandlords
                 .map((l) => {
-                  // Find tenants belonging to this specific landlord only
-                  const landlordTenants = users.filter(
-                    (u) =>
-                      u.role === 'tenant' &&
-                      (u.landlordId === l.id ||
-                        (u.roomId &&
-                          rooms.some(
-                            (r) =>
-                              r.id === u.roomId &&
-                              r.landlordId === l.id
-                          )) ||
-                        contracts.some(
-                          (c) =>
-                            (c.tenantId === u.id || (u.phone && c.tenantPhone === u.phone)) &&
-                            c.landlordId === l.id
-                        ))
-                  );
-
-                  const filteredTenants = landlordTenants.filter(
-                    (t) =>
-                      !searchUser ||
-                      t.name.toLowerCase().includes(searchUser.toLowerCase()) ||
-                      t.phone.includes(searchUser) ||
-                      (t.email && t.email.toLowerCase().includes(searchUser.toLowerCase())) ||
-                      (t.idCard && t.idCard.includes(searchUser))
-                  );
+                  const landlordTenants = clusterTenants.filter((tenant) => tenantOwner(tenant) === l.id);
+                  const filteredTenants = accountRole === 'landlord' ? [] : landlordTenants.filter(matches);
+                  if (!(accountRole !== 'tenant' && matches(l)) && !filteredTenants.length) return null;
+                  const landlordRooms = rooms.filter((room) => room.landlordId === l.id && (!selectedCluster || room.clusterId === selectedCluster.id));
 
                   return (
                     <div key={l.id} className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
@@ -646,6 +663,7 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
                             <div className="text-xs text-slate-600 mt-0.5">
                               SĐT: <strong className="text-slate-800">{l.phone}</strong> • Email: {l.email || 'N/A'} • Ngày tham gia: {l.joinedAt}
                             </div>
+                            <p className="mt-1 text-xs text-slate-600">{selectedCluster?.name || l.houseName || 'Chưa có tên dãy'} · {landlordRooms.length} phòng · {landlordRooms.filter((room) => room.status === 'available').length} trống · {landlordTenants.filter((tenant) => tenant.roomId).length} khách đã gán phòng</p>
                           </div>
                         </div>
 
@@ -760,21 +778,10 @@ export const AdminDashboard: React.FC<{ onOpenApprovals: () => void }> = ({ onOp
 
           {/* GROUP 3: UNASSIGNED / UNVERIFIED USERS */}
           {(() => {
-            const unassignedList = users.filter(
-              (u) =>
-                u.role === 'tenant' &&
-                !u.landlordId &&
-                !u.roomId &&
-                !contracts.some((c) => c.tenantId === u.id || (u.phone && c.tenantPhone === u.phone))
-            );
+            if (accountRole === 'landlord' || selectedCluster || (accountLandlord && accountLandlord !== 'unassigned')) return null;
+            const unassignedList = tenants.filter((tenant) => !tenantOwner(tenant));
 
-            const filteredUnassigned = unassignedList.filter(
-              (u) =>
-                !searchUser ||
-                u.name.toLowerCase().includes(searchUser.toLowerCase()) ||
-                u.phone.includes(searchUser) ||
-                (u.email && u.email.toLowerCase().includes(searchUser.toLowerCase()))
-            );
+            const filteredUnassigned = unassignedList.filter(matches);
 
             return (
               <div className="bg-white rounded-2xl border border-amber-200/90 shadow-2xs p-5 space-y-4">

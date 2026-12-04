@@ -24,15 +24,21 @@ export async function uploadRoomPhoto(file: File): Promise<string> {
   const body = new FormData();
   body.append('file', file);
   body.append('upload_preset', uploadPreset);
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-    method: 'POST',
-    body,
-    signal: AbortSignal.timeout(45000),
-  });
-  const result = await response.json().catch(() => null);
-  const [url] = getRoomPhotoUrls([result?.secure_url]);
-  if (!response.ok || !url || !url.startsWith(`https://res.cloudinary.com/${cloudName}/image/upload/`)) {
-    throw new Error('Cloudinary chưa nhận được ảnh. Vui lòng thử lại.');
+  try {
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+      method: 'POST', body, signal: AbortSignal.timeout(45000),
+    });
+    const result = await response.json().catch(() => null);
+    const [url] = getRoomPhotoUrls([result?.secure_url]);
+    if (!response.ok || !url || !url.startsWith(`https://res.cloudinary.com/${cloudName}/image/upload/`)) {
+      throw new Error('Cloudinary chưa nhận được ảnh. Vui lòng thử lại.');
+    }
+    return url;
+  } catch (error) {
+    void fetch('/api/account/upload-failure', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WLDT-Account': '1' },
+      body: '{}', signal: AbortSignal.timeout(5000),
+    }).catch(() => {});
+    throw error;
   }
-  return url;
 }
