@@ -11,6 +11,7 @@ import {
   Building
 } from 'lucide-react';
 import { Room } from '../../types';
+import { PhotoPicker } from '../Common/PhotoPicker';
 import { getRoomPhotoUrls, maxRoomPhotoBytes, maxRoomPhotos, roomPhotoTypes, roomPhotoUploadConfigured, uploadRoomPhoto } from '../../lib/roomPhotos';
 
 function LocalPhotoPreview({ file, position }: { file: File; position: number }) {
@@ -390,21 +391,20 @@ export const LandlordRooms: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <label htmlFor="room-photos" className="block font-semibold text-slate-700">Ảnh phòng</label>
+                <h3 className="font-semibold text-slate-700">Ảnh phòng <span className="font-normal text-slate-600">({photos.length}/{maxRoomPhotos})</span></h3>
                 <p id="room-photo-help" className="text-slate-600">
                   {canUpload
                     ? `Tối đa ${maxRoomPhotos} ảnh JPG, PNG hoặc WebP, 8 MB mỗi ảnh. Ảnh đầu tiên là ảnh bìa công khai khi phòng trống.`
                     : 'Cần cấu hình Cloudinary và Supabase để tải ảnh.'}
                 </p>
-                <input
+                <PhotoPicker
                   id="room-photos"
-                  type="file"
+                  label={photos.length >= maxRoomPhotos ? "Đã đủ ảnh phòng" : "Thêm ảnh phòng"}
                   multiple
                   accept={roomPhotoTypes.join(',')}
                   disabled={!canUpload || photos.length >= maxRoomPhotos}
                   aria-describedby="room-photo-help"
                   onChange={handlePhotoSelection}
-                  className="block w-full rounded-xl border border-slate-200 p-2 text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-teal-50 file:px-3 file:py-2 file:font-semibold file:text-teal-800 disabled:opacity-60"
                 />
                 {photos.length > 0 && (
                   <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -413,6 +413,7 @@ export const LandlordRooms: React.FC = () => {
                         {typeof photo === 'string'
                           ? <img src={photo} alt={`Ảnh ${index + 1}`} className="size-full object-cover" />
                           : <LocalPhotoPreview file={photo} position={index + 1} />}
+                        {index === 0 && <span className="absolute bottom-1 left-1 rounded bg-slate-950/80 px-2 py-0.5 text-white">Ảnh bìa</span>}
                         <button
                           type="button"
                           aria-label={`Gỡ ảnh ${index + 1}`}

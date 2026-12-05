@@ -1,8 +1,9 @@
 # Triển khai hồ sơ hợp đồng và ảnh CCCD
 
-1. Chạy `contract_approval.sql` nếu chưa cài phần hợp đồng. Sau đó chạy `contract_identity_photos.sql` trong Supabase SQL Editor.
-2. Trong **Environment** của Web Service Node, thêm `SUPABASE_URL` (URL HTTPS của đúng project) và `SUPABASE_SERVICE_ROLE_KEY` (khóa service_role của project). Các biến này chỉ dùng phía máy chủ. Giữ khóa ngoài GitHub và các biến `VITE_…`.
-3. Triển khai mã mới cho Web Service và giao diện. Nếu giao diện là Static Site, giữ rewrite `/api/*` sang Web Service.
-4. Thử với hai tài khoản giả và ảnh minh họa. Chủ tài khoản chụp hoặc chọn, thay và xóa ảnh của mình trong Cài đặt hồ sơ. Đăng nhập tài khoản khác và kiểm tra mục ảnh hiển thị đúng ảnh của tài khoản đó hoặc trạng thái trống.
+1. Chạy `contract_approval.sql` nếu chưa cài phần hợp đồng. Sau đó chạy lại toàn bộ `contract_identity_photos.sql` trong Supabase SQL Editor. Bản cập nhật tạo bảng riêng để lưu ảnh.
+2. Triển khai mã mới cho Web Service. Ảnh mới dùng kết nối `ADMIN_DATABASE_URL` có sẵn của web. Nếu giao diện là Static Site, giữ rewrite `/api/*` sang Web Service.
+3. Trong **Cài đặt hồ sơ**, chọn hoặc chụp từng mặt. Ảnh được lưu ngay và có thể xem lại, thay hoặc xóa tại đây.
 
-Ảnh là tùy chọn. Máy chủ chỉ phục vụ ảnh của tài khoản đang đăng nhập và chỉ dùng bucket riêng tư. Các tài khoản đã lưu ảnh cần quản trị viên hỗ trợ khi quên mật khẩu vì luồng tự đặt lại bằng email và CCCD không áp dụng cho những tài khoản đó. Ảnh chưa được dọn tự động khi admin xóa tài khoản. Khi xóa tài khoản có ảnh, quản trị viên cần xóa thư mục ảnh tương ứng trong Storage theo SHA-256 của mã hồ sơ.
+Nếu trước đây đã tải ảnh vào bucket `contract-identity`, giữ `SUPABASE_URL` và `SUPABASE_SERVICE_ROLE_KEY` để xem ảnh cũ. Sau khi tải ảnh mới, bản lưu trong bảng riêng được dùng để hiển thị. Xóa tài khoản cũng xóa ảnh lưu trong bảng. Các tệp cũ còn trong bucket có thể được dọn riêng theo thư mục SHA-256 của mã hồ sơ.
+
+Chỉ tài khoản sở hữu được xem ảnh. Tài khoản từng lưu ảnh cần quản trị viên hỗ trợ khi quên mật khẩu.

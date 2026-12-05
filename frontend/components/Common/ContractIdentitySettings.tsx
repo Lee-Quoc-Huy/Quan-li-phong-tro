@@ -8,13 +8,10 @@ export function ContractIdentitySettings({ tenant }: { tenant: boolean }) {
   const [data, setData] = useState<ContractIdentity | null>(null);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
-  const [photosEnabled, setPhotosEnabled] = useState(false);
   useEffect(() => {
     let active = true;
     void accountRequest<ContractIdentity>('contract-identity').then((value) => { if (active) setData(value); })
       .catch(() => { if (active) setMessage('Chưa tải được hồ sơ hợp đồng. Hãy tải lại trang để thử lại.'); });
-    void accountRequest<{ photosEnabled: boolean }>('contract-identity-status')
-      .then((value) => { if (active) setPhotosEnabled(value.photosEnabled); }).catch(() => {});
     return () => { active = false; };
   }, []);
   const fields = [
@@ -46,6 +43,6 @@ export function ContractIdentitySettings({ tenant }: { tenant: boolean }) {
       </button>
     </form>}
     {message && <p role="status" className="text-sm text-slate-700">{message}</p>}
-    <ContractIdentityPhotos enabled={photosEnabled} />
+    <ContractIdentityPhotos />
   </section>;
 }

@@ -14,19 +14,6 @@ import {
 } from './types';
 
 
-export const ADMIN_USER: User = {
-  id: 'admin_root',
-  name: 'Lê Quốc Huy (Admin)',
-  email: 'admin@gmail.com',
-  phone: '0918889999',
-  role: 'admin',
-  avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-  idCard: '001200000001',
-  status: 'active',
-  joinedAt: '2026-01-01',
-  licenseTier: 'enterprise',
-};
-
 export const generateRandomHostCode = (): string => {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   let randomStr = '';
@@ -47,7 +34,7 @@ export const DEFAULT_FEATURE_FLAGS = {
   enableEmergencyAlarm: true,
 };
 
-export const INITIAL_USERS: User[] = [ADMIN_USER];
+export const INITIAL_USERS: User[] = [];
 
 export const INITIAL_LANDLORD_SETTINGS: LandlordSettings = {
   landlordId: '',

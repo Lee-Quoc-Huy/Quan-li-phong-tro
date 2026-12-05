@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PhotoPicker } from './PhotoPicker';
 import { ContractIdentitySettings } from './ContractIdentitySettings';
 import { hasNewPasswordLength, passwordLengthLabel, passwordMaxLength, passwordMinLength } from '../../../shared/passwordPolicy.mjs';
 import { useRental } from '../../context/RentalContext';
@@ -10,7 +11,6 @@ import {
   Image as ImageIcon, 
   ShieldCheck, 
   CheckCircle2, 
-  Camera,
   Save,
   UserCog,
   KeyRound,
@@ -158,7 +158,8 @@ export const UserProfileSettings: React.FC = () => {
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
     if (file) {
       if (!file.type.startsWith('image/')) {
         alert('Vui lòng chọn file hình ảnh hợp lệ (PNG, JPEG, WebP)!');
@@ -287,20 +288,10 @@ export const UserProfileSettings: React.FC = () => {
 
           {/* Avatar URL & Presets & Device Upload */}
           <div className="space-y-3">
-            <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <ImageIcon className="w-4 h-4 text-teal-600" /> Ảnh Đại Diện (Avatar)
-              </span>
-              <label className="cursor-pointer px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-teal-700 rounded-xl text-xs font-bold border border-teal-200 transition-all flex items-center gap-1.5 shadow-sm">
-                <Camera className="w-3.5 h-3.5" /> Tải ảnh từ thiết bị
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-              </label>
-            </label>
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+              <ImageIcon className="size-4 text-teal-600" aria-hidden="true" /> Ảnh đại diện
+            </h3>
+            <PhotoPicker label={avatar ? 'Thay ảnh đại diện' : 'Thêm ảnh đại diện'} accept="image/*" onChange={handleFileUpload} />
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
               <input
                 type="text"

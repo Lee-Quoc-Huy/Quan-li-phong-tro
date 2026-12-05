@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { ImagePlus } from 'lucide-react';
 import { accountRequest } from '../../lib/accountSession';
+import { PhotoPicker } from './PhotoPicker';
 
 async function compressPhoto(file: File): Promise<Blob> {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 12 * 1024 * 1024) {
@@ -33,9 +35,11 @@ function PhotoSide({ side, label }: { side: 'front' | 'back'; label: string }) {
     const request = new AbortController();
     void fetch(`/api/account/${path}`, { cache: 'no-store', signal: request.signal }).then(async (response) => {
       if (response.status === 404) return;
-      if (!response.ok || !response.headers.get('content-type')?.startsWith('image/jpeg')) throw new Error();
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('image/jpeg')) {
+        throw new Error((await response.json().catch(() => null))?.message || 'Chưa tải được ảnh đã lưu.');
+      }
       setPhoto(await response.blob());
-    }).catch(() => { if (!request.signal.aborted) setMessage('Chưa tải được ảnh đã lưu.'); })
+    }).catch(error => { if (!request.signal.aborted) setMessage(error.message); })
       .finally(() => { if (!request.signal.aborted) setLoading(false); });
     return () => request.abort();
   }, [path]);
@@ -61,22 +65,23 @@ function PhotoSide({ side, label }: { side: 'front' | 'back'; label: string }) {
     finally { setBusy(false); }
   }
 
-  const picker = (text: string, camera = false) => <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-emerald-900/20 px-3 text-sm font-semibold focus-within:outline-2 focus-within:outline-emerald-700">
-    {text}<input type="file" className="sr-only" aria-label={`${text} CCCD ${label.toLowerCase()}`} accept="image/jpeg,image/png,image/webp"
+  const picker = (text: string, camera = false) => <PhotoPicker compact label={text}
+      aria-label={`${text} CCCD ${label.toLowerCase()}`} accept="image/jpeg,image/png,image/webp"
       capture={camera ? 'environment' : undefined} disabled={busy || loading} onChange={(event) => {
         const input = event.currentTarget;
         const file = input.files?.[0];
         input.value = '';
         if (file) void upload(file);
-      }} />
-  </label>;
+      }} />;
 
   return <div className="space-y-3 rounded-xl border border-slate-200 p-3">
     <h3 className="font-semibold">{label}</h3>
     {preview ? <img src={preview} alt={`CCCD ${label.toLowerCase()}`} className="max-h-44 w-full rounded-lg bg-slate-100 object-contain" />
-      : <p className="text-sm text-slate-600">{loading ? 'Đang tải…' : 'Chưa có ảnh.'}</p>}
+      : <div className="flex min-h-20 items-center justify-center gap-2 rounded-lg border border-dashed border-emerald-200 bg-emerald-50 text-sm text-emerald-900">
+          <ImagePlus size={18} aria-hidden="true" /> {loading ? 'Đang tải ảnh…' : 'Chưa có ảnh'}
+        </div>}
     <div className="flex flex-wrap gap-2">
-      {picker('Chụp ảnh', true)}{picker(photo ? 'Thay ảnh' : 'Chọn ảnh')}
+      {picker(photo ? 'Thay ảnh' : 'Thêm ảnh')}{picker('Chụp ảnh', true)}
       {photo && <button type="button" className="min-h-11 px-2 text-sm font-semibold text-rose-800" disabled={busy} onClick={async () => {
         if (!window.confirm(`Xóa ảnh CCCD ${label.toLowerCase()}?`)) return;
         setBusy(true);
@@ -89,12 +94,12 @@ function PhotoSide({ side, label }: { side: 'front' | 'back'; label: string }) {
   </div>;
 }
 
-export function ContractIdentityPhotos({ enabled }: { enabled: boolean }) {
+export function ContractIdentityPhotos() {
   return <section className="space-y-3 border-t border-slate-200 pt-4" aria-labelledby="identity-photo-heading">
     <h3 id="identity-photo-heading" className="font-bold">Ảnh CCCD hai mặt <span className="text-sm font-normal">(tùy chọn)</span></h3>
     <p className="text-sm text-slate-600">Chỉ tài khoản của bạn xem được ảnh. Ảnh được lưu riêng với hợp đồng Word.</p>
-    {enabled && <p className="text-sm text-slate-600">Sau khi lưu ảnh, nếu quên mật khẩu, hãy liên hệ quản trị viên để khôi phục tài khoản.</p>}
-    {enabled ? <div className="grid gap-3 sm:grid-cols-2"><PhotoSide side="front" label="Mặt trước" /><PhotoSide side="back" label="Mặt sau" /></div>
-      : <p className="text-sm text-slate-600">Kho ảnh riêng tư chưa được cấu hình.</p>}
+    <p className="text-sm text-slate-600">Chọn ảnh JPG, PNG hoặc WebP tối đa 12 MB. Ảnh được lưu ngay sau khi chọn.</p>
+    <p className="text-sm text-slate-600">Tài khoản đã lưu ảnh có thể liên hệ quản trị viên khi cần khôi phục mật khẩu.</p>
+    <div className="grid gap-3 sm:grid-cols-2"><PhotoSide side="front" label="Mặt trước" /><PhotoSide side="back" label="Mặt sau" /></div>
   </section>;
 }

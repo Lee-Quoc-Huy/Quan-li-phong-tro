@@ -177,6 +177,10 @@ export function accountRouter() {
           return;
         }
         const problem = error as { code?: string; message?: string };
+        if (problem.code === '42P01' && req.path.startsWith('/contract-identity-photo/')) {
+          res.status(503).json({ message: 'Cần chạy SQL cập nhật ảnh CCCD trên Supabase.' });
+          return;
+        }
         if (problem.code === '42P01' && req.path.startsWith('/google-sheets')) {
           res.status(503).json({ message: 'Cần chạy SQL cập nhật Google Sheets trên Supabase.' });
           return;
@@ -288,8 +292,7 @@ export function accountRouter() {
     const { profile } = await requireSession(req, db);
     const { rows: [identity] } = await db.query('SELECT data FROM rental_private.contract_identity WHERE profile_id=$1', [profile.id]);
     const data = identity?.data ?? {};
-    return { data: { complete: Boolean(profile.name && profile.phone && profile.idCard && data.birth && data.idDate && data.idPlace && data.address),
-      photosEnabled: Boolean(identityPhotoStore()) } };
+    return { data: { complete: Boolean(profile.name && profile.phone && profile.idCard && data.birth && data.idDate && data.idPlace && data.address) } };
   }));
 
   router.all('/contract-identity-photo/:side', express.raw({ type: 'image/jpeg', limit: '1mb' }), route(async (req, res, db) => {
@@ -297,42 +300,46 @@ export function accountRouter() {
     if (!['tenant', 'landlord'].includes(profile.role)) throw new AdminError(403, 'Mục ảnh CCCD chỉ dành cho chủ trọ và khách thuê.');
     const side = req.params.side;
     if (side !== 'front' && side !== 'back') throw new AdminError(404, 'Không tìm thấy mặt CCCD.');
-    const store = identityPhotoStore();
-    if (!store) throw new AdminError(503, 'Chưa cấu hình kho ảnh CCCD riêng tư.');
-    const { rows: [bucket] } = await db.query(`SELECT EXISTS (
-      SELECT 1 FROM storage.buckets WHERE id='contract-identity' AND NOT public
-    ) AND EXISTS (
-      SELECT 1 FROM pg_catalog.pg_policies WHERE schemaname='storage' AND tablename='objects'
-        AND policyname='contract_identity_server_only'
-    ) AS ready`);
-    if (!bucket.ready) throw new AdminError(503, 'Chạy SQL tạo kho ảnh CCCD riêng tư trước khi sử dụng.');
     const path = `${digest(profile.id)}/${side}.jpg`;
+    const sendPhoto = (image: Buffer) => ({
+      data: null,
+      afterCommit: () => { res.set('X-Content-Type-Options', 'nosniff').type('jpeg').send(image); },
+    });
     if (req.method === 'GET') {
+      const { rows: [saved] } = await db.query(
+        'SELECT image FROM rental_private.contract_identity_photo WHERE profile_id=$1 AND side=$2', [profile.id, side]);
+      if (saved?.image) return sendPhoto(Buffer.from(saved.image));
+      const store = identityPhotoStore();
+      // A null row records an explicit deletion and masks any legacy copy.
+      if (saved || !store) throw new AdminError(404, 'Chưa có ảnh.');
       const photo = await store.fetch(path, {}, true);
       if (photo.status === 404 || (photo.status === 400 && String((await photo.json().catch(() => null))?.statusCode) === '404')) {
         throw new AdminError(404, 'Chưa có ảnh.');
       }
       if (!photo.ok) throw new AdminError(503, 'Chưa đọc được ảnh CCCD.');
-      const image = Buffer.from(await photo.arrayBuffer());
-      return { data: null, afterCommit: () => { res.set('X-Content-Type-Options', 'nosniff').type('jpeg').send(image); } };
+      return sendPhoto(Buffer.from(await photo.arrayBuffer()));
     }
     if (req.method !== 'POST') throw new AdminError(405, 'Phương thức không được hỗ trợ.');
     await db.query('SELECT 1 FROM public.profiles WHERE id=$1 FOR UPDATE', [profile.id]);
     await requireSession(req, db);
-    if (req.is('application/json') && req.body?.remove === true) {
-      if (!(await store.remove(path)).ok) throw new AdminError(503, 'Chưa xóa được ảnh CCCD.');
-      return { data: null };
-    }
-    const photo = req.body;
-    if (!Buffer.isBuffer(photo) || photo.length < 4 || photo.length > 1048576
-      || !photo.subarray(0, 3).equals(Buffer.from([255, 216, 255])) || photo.readUInt16BE(photo.length - 2) !== 0xffd9) {
+    const remove = req.is('application/json') && req.body?.remove === true;
+    const photo = remove ? null : req.body;
+    if (!remove && (!Buffer.isBuffer(photo) || photo.length < 4 || photo.length > 1048576
+      || !photo.subarray(0, 3).equals(Buffer.from([255, 216, 255])) || photo.readUInt16BE(photo.length - 2) !== 0xffd9)) {
       throw new AdminError(400, 'Ảnh phải là JPEG và tối đa 1 MB.');
     }
-    await db.query(`INSERT INTO rental_private.contract_identity(profile_id,has_identity_photos) VALUES($1,true)
-      ON CONFLICT(profile_id) DO UPDATE SET has_identity_photos=true`, [profile.id]);
-    if (!(await store.fetch(path, { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: new Uint8Array(photo) })).ok) {
-      throw new AdminError(503, 'Chưa lưu được ảnh CCCD.');
+    if (remove) {
+      const store = identityPhotoStore();
+      if (store) {
+        const removed = await store.remove(path);
+        if (!removed.ok && removed.status !== 404) throw new AdminError(503, 'Chưa xóa được ảnh CCCD cũ.');
+      }
+    } else {
+      await db.query(`INSERT INTO rental_private.contract_identity(profile_id,has_identity_photos) VALUES($1,true)
+        ON CONFLICT(profile_id) DO UPDATE SET has_identity_photos=true`, [profile.id]);
     }
+    await db.query(`INSERT INTO rental_private.contract_identity_photo(profile_id,side,image) VALUES($1,$2,$3)
+      ON CONFLICT(profile_id,side) DO UPDATE SET image=excluded.image`, [profile.id, side, photo]);
     return { data: null };
   }));
 

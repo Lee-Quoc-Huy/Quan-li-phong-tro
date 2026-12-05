@@ -46,7 +46,6 @@ import {
   SystemFeatureFlags,
 } from '../types';
 import {
-  ADMIN_USER,
   DEFAULT_FEATURE_FLAGS,
   INITIAL_USERS,
   INITIAL_LANDLORD_SETTINGS,
@@ -368,17 +367,15 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     if (version !== hydrationVersion.current) return;
 
     if (supaUsers) {
-      const hasAdmin = supaUsers.some((u) => u.id === 'admin_root' || u.role === 'admin');
-      const finalUsers = hasAdmin ? supaUsers : [ADMIN_USER, ...supaUsers];
-      setUsers(finalUsers);
+      setUsers(supaUsers);
 
       setCurrentUser((curr) => {
         if (!curr || !curr.id) return curr;
         if (curr.role === 'admin' || curr.id === 'admin_root') {
-          const match = finalUsers.find((u) => u.id === curr.id);
+          const match = supaUsers.find((u) => u.id === curr.id);
           return match ? { ...curr, ...match, email: curr.email } : curr;
         }
-        const match = finalUsers.find((u) => u.id === curr.id);
+        const match = supaUsers.find((u) => u.id === curr.id);
         if (!match || match.status === 'locked') {
           setIsAuthenticated(false);
           localStorage.removeItem(`${STORAGE_KEY}_current_user`);

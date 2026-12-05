@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PhotoPicker } from './PhotoPicker';
 import { useRental } from '../../context/RentalContext';
 import { User } from '../../types';
 import { 
@@ -9,8 +10,7 @@ import {
   Image as ImageIcon, 
   ShieldCheck, 
   CheckCircle2, 
-  X,
-  Camera
+  X
 } from 'lucide-react';
 
 interface UserProfileModalProps {
@@ -42,7 +42,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   if (!isOpen) return null;
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
     if (file) {
       if (file.size > 2 * 1024 * 1024) {
         alert('Kích thước ảnh quá lớn! Vui lòng chọn ảnh dưới 2MB.');
@@ -138,15 +139,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
               <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
                 <ImageIcon className="w-3.5 h-3.5 text-amber-400" /> Ảnh Đại Diện (Avatar)
               </label>
-              <label className="cursor-pointer px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 rounded-lg text-[11px] font-bold border border-amber-500/30 transition-all flex items-center gap-1 shadow-sm">
-                <Camera className="w-3.5 h-3.5" /> Tải từ thiết bị
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-              </label>
+              <PhotoPicker compact label={avatar ? 'Thay ảnh đại diện' : 'Thêm ảnh đại diện'} accept="image/*" onChange={handleFileUpload} />
             </div>
             <div className="flex items-center gap-4">
               <img

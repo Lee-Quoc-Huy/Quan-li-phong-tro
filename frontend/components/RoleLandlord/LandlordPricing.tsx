@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { LandlordGoogleSheets } from './LandlordGoogleSheets';
 import { useRental } from '../../context/RentalContext';
+import { PhotoPicker } from '../Common/PhotoPicker';
 import { maxRoomPhotoBytes, roomPhotoTypes, roomPhotoUploadConfigured, uploadRoomPhoto } from '../../lib/roomPhotos';
 import { 
   DollarSign, 
@@ -159,16 +160,15 @@ export const LandlordPricing: React.FC = () => {
               />
             </div>
             <div className="space-y-2">
-              <label htmlFor="house-cover" className="block font-semibold text-slate-700">Ảnh bìa dãy trọ</label>
+              <h3 className="font-semibold text-slate-700">Ảnh bìa dãy trọ</h3>
               <p id="house-cover-help" className="text-slate-600">
                 {isSupabaseConnected && roomPhotoUploadConfigured
                   ? 'Ảnh JPG, PNG hoặc WebP tối đa 8 MB. Ảnh này hiển thị trên trang tìm dãy trọ.'
                   : 'Cần kết nối Supabase và Cloudinary để thêm ảnh bìa.'}
               </p>
               {coverPreview && <img src={coverPreview} alt="Ảnh bìa dãy trọ" className="aspect-video w-full rounded-xl object-cover" />}
-              <input id="house-cover" type="file" accept={roomPhotoTypes.join(',')} aria-describedby="house-cover-help"
+              <PhotoPicker id="house-cover" label={coverPreview ? "Thay ảnh bìa dãy trọ" : "Thêm ảnh bìa dãy trọ"} accept={roomPhotoTypes.join(',')} aria-describedby="house-cover-help"
                 disabled={!isSupabaseConnected || !roomPhotoUploadConfigured}
-                className="block min-h-11 w-full rounded-xl border border-teal-200 bg-white p-2 file:mr-2 file:rounded-lg file:border-0 file:bg-teal-50 file:p-2 file:font-semibold file:text-teal-900 disabled:opacity-60"
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
