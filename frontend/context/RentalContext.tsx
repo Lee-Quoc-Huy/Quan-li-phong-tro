@@ -101,41 +101,6 @@ interface RentalContextType {
   removeTenantFromRoom: (roomId: string, tenantId: string) => Promise<void>;
   checkoutTenant: (tenantId: string) => Promise<void>;
 
-  // Actions - Google Sheet & Apps Script Webhook Sync
-  syncToGoogleSheet: (
-    action: 'ADD' | 'DELETE' | 'UPDATE' | 'sync_all' | 'new_contract',
-    tenantData?: {
-      id?: string;
-      roomNumber?: string;
-      tenantName?: string;
-      name?: string;
-      phone?: string;
-      identityCard?: string;
-      idCard?: string;
-      startDate?: string;
-      endDate?: string;
-      monthlyRent?: number;
-      price?: number;
-      depositAmount?: number;
-      deposit?: number;
-      status?: string;
-    },
-    allTenantsData?: Array<{
-      roomNumber: string;
-      tenantName: string;
-      phone: string;
-      identityCard: string;
-      startDate: string;
-      endDate: string;
-      price: number;
-      deposit: number;
-      status: string;
-    }>
-  ) => Promise<{ success: boolean; message: string }>;
-  syncAllTenantsToGoogleSheet: () => Promise<{ success: boolean; count: number; message: string }>;
-  testGoogleSheetConnection: (testUrl?: string) => Promise<{ success: boolean; message: string }>;
-  updateGoogleSheetSettings: (webhookUrl: string, enabled: boolean) => void;
-
   // Actions - Room Management & Utility Meters
   addRoom: (roomData: Omit<Room, 'id' | 'landlordId' | 'doorLockState' | 'securityStatus'>, roomId?: string) => Promise<boolean>;
   updateRoom: (roomId: string, updates: Partial<Room>) => Promise<boolean>;
@@ -685,18 +650,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }
   }, [users, currentUser.id, currentUser.role, isAuthenticated]);
 
-  // Bộ đếm tự động đồng bộ Google Sheet mỗi 5 phút nếu chủ trọ bật đồng bộ
-  useEffect(() => {
-    if (!isAuthenticated || currentUser.role !== 'landlord') return;
-    if (!settings.googleSheetWebhookUrl || settings.googleSheetSyncEnabled === false) return;
-
-    const interval = setInterval(() => {
-      syncAllTenantsToGoogleSheet();
-    }, 5 * 60 * 1000);
-
-    return () => clearInterval(interval);
-  }, [isAuthenticated, currentUser.role, settings.googleSheetWebhookUrl, settings.googleSheetSyncEnabled]);
-
   const switchUserById = () => {
     console.warn('Chuyển đổi tài khoản trực tiếp bị vô hiệu hóa vì lý do bảo mật. Vui lòng đăng xuất và đăng nhập lại bằng mật khẩu.');
   };
@@ -742,289 +695,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     };
   };
 
-  // Google Sheet Webhook Sync Dispatcher (giữ nguyên luồng & payload tương thích Apps Script)
-  const syncToGoogleSheet = async (
-    action: 'ADD' | 'DELETE' | 'UPDATE' | 'sync_all' | 'new_contract',
-    tenantData?: {
-      id?: string;
-      roomNumber?: string;
-      tenantName?: string;
-      name?: string;
-      phone?: string;
-      identityCard?: string;
-      idCard?: string;
-      startDate?: string;
-      endDate?: string;
-      monthlyRent?: number;
-      price?: number;
-      depositAmount?: number;
-      deposit?: number;
-      status?: string;
-    },
-    allTenantsData?: Array<{
-      roomNumber: string;
-      tenantName: string;
-      phone: string;
-      identityCard: string;
-      startDate: string;
-      endDate: string;
-      price: number;
-      deposit: number;
-      status: string;
-    }>
-  ): Promise<{ success: boolean; message: string }> => {
-    const webhookUrl = settings.googleSheetWebhookUrl;
-    if (!webhookUrl || !webhookUrl.trim()) {
-      return { success: false, message: 'Chưa cấu hình Google Apps Script Webhook URL trong Cài đặt' };
-    }
-
-    if (settings.googleSheetSyncEnabled === false && action !== 'UPDATE' && action !== 'sync_all') {
-      return { success: false, message: 'Tính năng đồng bộ Google Sheet đang tắt trong cài đặt' };
-    }
-
-    try {
-      const payload: Record<string, unknown> = {
-        action,
-        timestamp: new Date().toISOString(),
-      };
-
-      if (action === 'sync_all' && allTenantsData) {
-        payload.data = allTenantsData;
-        payload.tenants = allTenantsData;
-      } else if (tenantData) {
-        payload.tenant = tenantData;
-        payload.data = {
-          roomNumber: tenantData.roomNumber || '',
-          tenantName: tenantData.tenantName || tenantData.name || '',
-          phone: tenantData.phone || '',
-          identityCard: tenantData.identityCard || tenantData.idCard || '',
-          startDate: tenantData.startDate || '',
-          endDate: tenantData.endDate || 'Vô thời hạn',
-          price: tenantData.price || tenantData.monthlyRent || 0,
-          deposit: tenantData.deposit || tenantData.depositAmount || 0,
-          status: tenantData.status || 'Đang thuê',
-        };
-      }
-
-      const jsonString = JSON.stringify(payload);
-
-      await fetch(webhookUrl.trim(), {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-        },
-        body: jsonString,
-      });
-
-      const nowTime = new Date().toLocaleString('vi-VN');
-      const targetLandlordId = currentUser.role === 'landlord' ? currentUser.id : (settings.landlordId || 'main');
-      const updatedSettings: LandlordSettings = {
-        ...settings,
-        landlordId: targetLandlordId,
-        googleSheetLastSync: nowTime,
-      };
-      setSettings(updatedSettings);
-      localStorage.setItem(`${STORAGE_KEY}_settings_${targetLandlordId}`, JSON.stringify(updatedSettings));
-      saveSettingsToSupabase(updatedSettings);
-
-      return {
-        success: true,
-        message:
-          action === 'ADD' || action === 'new_contract'
-            ? `Đã đồng bộ thông tin khách ${tenantData?.name || tenantData?.tenantName || tenantData?.id} sang Google Sheet`
-            : action === 'sync_all'
-            ? `Đã đồng bộ toàn bộ ${allTenantsData?.length || 0} khách sang Google Sheet!`
-            : `Đã gửi lệnh xóa khách ${tenantData?.phone || tenantData?.roomNumber || tenantData?.id} khỏi Google Sheet`,
-      };
-    } catch (error) {
-      console.error('Lỗi khi gửi webhook sang Google Sheet:', error);
-      return {
-        success: false,
-        message: 'Không thể kết nối đến Google Apps Script. Vui lòng kiểm tra lại URL.',
-      };
-    }
-  };
-
-  // Sync all active tenants of current landlord to Google Sheet in batch
-  const syncAllTenantsToGoogleSheet = async (): Promise<{ success: boolean; count: number; message: string }> => {
-    const targetLandlordId = currentUser.role === 'landlord' ? currentUser.id : settings.landlordId;
-    const landlordRooms = targetLandlordId ? rooms.filter((r) => r.landlordId === targetLandlordId) : rooms;
-    const landlordContracts = targetLandlordId ? contracts.filter((c) => c.landlordId === targetLandlordId) : contracts;
-    const landlordTenants = targetLandlordId
-      ? users.filter((u) => u.role === 'tenant' && u.landlordId === targetLandlordId)
-      : users.filter((u) => u.role === 'tenant');
-
-    const tenantMap = new Map<
-      string,
-      {
-        roomNumber: string;
-        tenantName: string;
-        phone: string;
-        identityCard: string;
-        startDate: string;
-        endDate: string;
-        price: number;
-        deposit: number;
-        status: string;
-      }
-    >();
-
-    landlordRooms.forEach((r) => {
-      if (r.status === 'occupied' && (r.currentTenantName || r.currentTenantPhone || r.currentTenantId)) {
-        const matchingContract = landlordContracts.find((c) => c.roomId === r.id && c.status === 'active');
-        const matchingUser = users.find(
-          (u) => u.id === r.currentTenantId || (r.currentTenantPhone && u.phone === r.currentTenantPhone)
-        );
-        const key = r.currentTenantId || matchingUser?.id || r.currentTenantPhone || r.roomNumber;
-        tenantMap.set(key, {
-          roomNumber: r.roomNumber,
-          tenantName: r.currentTenantName || matchingUser?.name || matchingContract?.tenantName || 'Khách thuê',
-          phone: r.currentTenantPhone || matchingUser?.phone || matchingContract?.tenantPhone || '---',
-          identityCard: matchingUser?.idCard || matchingContract?.tenantIdCard || '---',
-          startDate: matchingContract?.startDate || new Date().toISOString().split('T')[0],
-          endDate: matchingContract?.endDate || 'Vô thời hạn',
-          price: matchingContract?.monthlyRent || r.basePrice || 0,
-          deposit: matchingContract?.depositAmount || r.basePrice || 0,
-          status: 'Đang thuê',
-        });
-      }
-    });
-
-    landlordContracts.forEach((c) => {
-      if (c.status === 'active') {
-        const key = c.tenantId || c.tenantPhone || c.roomNumber;
-        if (!tenantMap.has(key)) {
-          tenantMap.set(key, {
-            roomNumber: c.roomNumber,
-            tenantName: c.tenantName,
-            phone: c.tenantPhone || '---',
-            identityCard: c.tenantIdCard || '---',
-            startDate: c.startDate,
-            endDate: c.endDate || 'Vô thời hạn',
-            price: c.monthlyRent || 0,
-            deposit: c.depositAmount || 0,
-            status: 'Đang thuê',
-          });
-        }
-      }
-    });
-
-    landlordTenants
-      .filter((u) => u.roomId)
-      .forEach((u) => {
-        const key = u.id || u.phone;
-        if (!tenantMap.has(key)) {
-          const room = landlordRooms.find((r) => r.id === u.roomId);
-          tenantMap.set(key, {
-            roomNumber: room?.roomNumber || 'Phòng ?',
-            tenantName: u.name,
-            phone: u.phone,
-            identityCard: u.idCard || '---',
-            startDate: new Date().toISOString().split('T')[0],
-            endDate: 'Vô thời hạn',
-            price: room?.basePrice || 0,
-            deposit: room?.basePrice || 0,
-            status: 'Đang thuê',
-          });
-        }
-      });
-
-    const tenantsDataList = Array.from(tenantMap.values());
-
-    if (tenantsDataList.length === 0) {
-      return { success: true, count: 0, message: 'Hiện chưa có khách nào đang thuê phòng để đồng bộ.' };
-    }
-
-    const result = await syncToGoogleSheet('sync_all', undefined, tenantsDataList);
-
-    return {
-      success: result.success,
-      count: tenantsDataList.length,
-      message: result.success
-        ? `Đã đồng bộ thành công ${tenantsDataList.length} khách thuê sang Google Sheet!`
-        : result.message,
-    };
-  };
-
-  const testGoogleSheetConnection = async (testUrl?: string): Promise<{ success: boolean; message: string }> => {
-    const url = testUrl || settings.googleSheetWebhookUrl;
-    if (!url || !url.trim()) {
-      return {
-        success: false,
-        message: 'Chưa cấu hình URL Webhook. Vui lòng nhập link Apps Script trước khi kiểm tra.',
-      };
-    }
-    try {
-      await fetch(url.trim(), {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-        },
-        body: JSON.stringify({
-          action: 'ADD',
-          tenant: {
-            id: `test_${Date.now()}`,
-            roomNumber: 'Phòng TEST',
-            name: 'Khách Thử Nghiệm (Quản lí nhà trọ)',
-            phone: '0909000888',
-            idCard: '079201009182',
-            startDate: new Date().toISOString().split('T')[0],
-            monthlyRent: 3500000,
-            depositAmount: 3500000,
-          },
-          data: {
-            roomNumber: 'Phòng TEST',
-            tenantName: 'Khách Thử Nghiệm (Quản lí nhà trọ)',
-            phone: '0909000888',
-            identityCard: '079201009182',
-            startDate: new Date().toISOString().split('T')[0],
-            endDate: '12 tháng',
-            price: 3500000,
-            deposit: 3500000,
-            status: 'Đang thuê',
-          },
-          timestamp: new Date().toISOString(),
-        }),
-      });
-
-      const nowTime = new Date().toLocaleString('vi-VN');
-      const targetLandlordId = currentUser.role === 'landlord' ? currentUser.id : (settings.landlordId || 'main');
-      const updatedSettings: LandlordSettings = {
-        ...settings,
-        landlordId: targetLandlordId,
-        googleSheetLastSync: nowTime,
-      };
-      setSettings(updatedSettings);
-      localStorage.setItem(`${STORAGE_KEY}_settings_${targetLandlordId}`, JSON.stringify(updatedSettings));
-      saveSettingsToSupabase(updatedSettings);
-
-      return {
-        success: true,
-        message: 'Gửi dữ liệu kiểm tra thành công! Vui lòng kiểm tra Google Sheet của bạn xem đã nhận được dòng mới chưa.',
-      };
-    } catch (err) {
-      return {
-        success: false,
-        message: `Lỗi kết nối: ${String(err)}`,
-      };
-    }
-  };
-
-  const updateGoogleSheetSettings = (webhookUrl: string, enabled: boolean) => {
-    const targetLandlordId = currentUser.role === 'landlord' ? currentUser.id : (settings.landlordId || 'main');
-    const updatedSettings: LandlordSettings = {
-      ...settings,
-      googleSheetWebhookUrl: webhookUrl.trim(),
-      googleSheetSyncEnabled: enabled,
-      landlordId: targetLandlordId,
-    };
-    setSettings(updatedSettings);
-    localStorage.setItem(`${STORAGE_KEY}_settings_${targetLandlordId}`, JSON.stringify(updatedSettings));
-    saveSettingsToSupabase(updatedSettings);
-  };
-
   const getLandlordName = () => {
     if (currentUser.role === 'landlord' && currentUser.name) {
       return currentUser.name;
@@ -1059,11 +729,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         };
         saveProfileToSupabase(updatedTenant);
         setUsers((prev) => prev.map((u) => (u.id === tenantId ? updatedTenant : u)));
-        syncToGoogleSheet('DELETE', {
-          id: tenant.phone || tenantId,
-          phone: tenant.phone,
-          roomNumber: targetRoom?.roomNumber || targetContract.roomNumber,
-        });
       }
 
       if (targetRoom && targetRoom.currentTenantId === tenantId) {
@@ -1193,16 +858,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     });
 
     const landlordDisplayName = getLandlordName();
-    syncToGoogleSheet('ADD', {
-      id: req.tenantId,
-      roomNumber: targetRoom.roomNumber,
-      name: req.tenantName,
-      phone: req.tenantPhone,
-      idCard: req.tenantIdCard,
-      startDate: new Date().toISOString().split('T')[0],
-      monthlyRent: targetRoom.basePrice,
-      depositAmount: targetRoom.basePrice,
-    });
 
     if (!telemetry[targetRoom.id]) {
       const roomTelem: RealtimeTelemetry = {
@@ -1301,11 +956,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       )
     );
 
-    syncToGoogleSheet('DELETE', {
-      id: targetUser?.phone || tenantId,
-      phone: targetUser?.phone,
-      roomNumber: targetRoom?.roomNumber,
-    });
 
     addSecurityLog({
       roomId,
@@ -1337,10 +987,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           u.id === tenantId ? { ...u, roomId: undefined, landlordId: undefined } : u
         )
       );
-      syncToGoogleSheet('DELETE', {
-        id: tenant?.phone || tenantId,
-        phone: tenant?.phone,
-      });
     }
   };
 
@@ -2388,10 +2034,6 @@ export const RentalProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         rejectJoinRequest,
         removeTenantFromRoom,
         checkoutTenant,
-        syncToGoogleSheet,
-        syncAllTenantsToGoogleSheet,
-        testGoogleSheetConnection,
-        updateGoogleSheetSettings,
         addRoom,
         updateRoom,
         deleteRoom,

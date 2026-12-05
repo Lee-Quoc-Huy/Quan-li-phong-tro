@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { accountRequest } from '../../lib/accountSession';
 import { useRental } from '../../context/RentalContext';
 import { Contract } from '../../types';
 import { ContractConfirmation } from './ContractConfirmation';
@@ -36,8 +37,7 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
     confirmContract,
     deleteContract,
     settings,
-    currentUser,
-    syncAllTenantsToGoogleSheet
+    currentUser
   } = useRental();
 
   const [activeTab, setActiveTab] = useState<'tenants' | 'requests' | 'contracts'>('tenants');
@@ -66,12 +66,12 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
   const handleSyncToGoogleSheet = async () => {
     setIsSyncing(true);
     setFeedback(null);
-    const res = await syncAllTenantsToGoogleSheet();
-    setIsSyncing(false);
-    setFeedback({
-      success: res.success,
-      message: res.message,
-    });
+    try {
+      await accountRequest('google-sheets/sync', {});
+      setFeedback({ success: true, message: 'Google Sheet đã xác nhận cập nhật.' });
+    } catch (error) {
+      setFeedback({ success: false, message: error instanceof Error ? error.message : 'Chưa đồng bộ được Google Sheet.' });
+    } finally { setIsSyncing(false); }
     setTimeout(() => setFeedback(null), 5000);
   };
 
@@ -95,7 +95,7 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
             onClick={handleSyncToGoogleSheet}
             disabled={isSyncing}
             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-2 transition-all shadow-2xs"
-            title="Đồng bộ danh sách khách thuê sang Google Sheet của bạn"
+            title="Cập nhật Google Sheet đã kết nối trong Giá & Thông báo"
           >
             <FileSpreadsheet className="w-4 h-4" />
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />

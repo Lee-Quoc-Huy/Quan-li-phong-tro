@@ -219,9 +219,6 @@ export interface LandlordSettings {
   aiAnomalyDetection: boolean;
 
   // Google Sheet & Apps Script Webhook Sync
-  googleSheetWebhookUrl?: string;
-  googleSheetSyncEnabled?: boolean;
-  googleSheetLastSync?: string;
 }
 
 export interface RealtimeTelemetry {

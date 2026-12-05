@@ -73,8 +73,6 @@ export const INITIAL_LANDLORD_SETTINGS: LandlordSettings = {
   aiBillingDayOfMonth: 25,
   aiAnomalyDetection: true,
   
-  googleSheetWebhookUrl: '',
-  googleSheetSyncEnabled: false,
 };
 
 export const INITIAL_ROOMS: Room[] = [];

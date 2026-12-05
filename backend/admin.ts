@@ -10,6 +10,7 @@ import type { PoolClient } from 'pg';
 import { readAdminAnalytics } from './adminAnalytics';
 import express from 'express';
 import { identityPhotoStore } from './contractIdentityPhotos';
+import { configureSheet, disconnectSheet, GoogleSheetError, sheetState, startSheetWorker, syncSheetNow } from './googleSheets';
 import { hasNewPasswordLength, passwordLengthLabel } from '../shared/passwordPolicy.mjs';
 
 const hashPassword = promisify(scrypt);
@@ -139,6 +140,7 @@ export function accountRouter() {
   const router = Router();
   const pool = adminPool();
   pool?.on('error', (error) => console.error('Admin database connection closed:', (error as { code?: string }).code));
+  if (pool) startSheetWorker(pool);
 
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -154,7 +156,7 @@ export function accountRouter() {
     next();
   });
 
-  function route(action: (req: Request, res: Response, db: PoolClient) => Promise<{ data: unknown; afterCommit?: () => void }>) {
+  function route(action: (req: Request, res: Response, db: PoolClient) => Promise<{ data: unknown; afterCommit?: () => unknown }>) {
     return async (req: Request, res: Response) => {
       if (!pool) { res.status(503).json({ message: 'Chưa cấu hình ADMIN_DATABASE_URL trên máy chủ.' }); return; }
       let db: PoolClient | undefined;
@@ -164,12 +166,21 @@ export function accountRouter() {
         await db.query("SET LOCAL statement_timeout = '15s'");
         const result = await action(req, res, db);
         await db.query('COMMIT');
-        result.afterCommit?.();
+        db.release();
+        db = undefined;
+        await result.afterCommit?.();
         if (!res.headersSent) res.json({ data: result.data });
       } catch (error) {
         await db?.query('ROLLBACK').catch(() => {});
-        if (error instanceof AdminError) { res.status(error.status).json({ message: error.message }); return; }
+        if (error instanceof AdminError || error instanceof GoogleSheetError) {
+          res.status(error.status).json({ message: error.message });
+          return;
+        }
         const problem = error as { code?: string; message?: string };
+        if (problem.code === '42P01' && req.path.startsWith('/google-sheets')) {
+          res.status(503).json({ message: 'Cần chạy SQL cập nhật Google Sheets trên Supabase.' });
+          return;
+        }
         if (problem.code !== '42501' && problem.code !== 'P0001') operationalErrors++;
         console.error('Admin operation failed:', problem.code || 'database unavailable');
         const details = problem.code === 'P0001' ? problem.message : undefined;
@@ -187,6 +198,31 @@ export function accountRouter() {
     if (!profile) throw new AdminError(401, 'Phiên đăng nhập đã hết hạn.');
     return { hash, profile };
   }
+
+  async function sheetOwner(req: Request, db: PoolClient) {
+    const { profile } = await requireSession(req, db);
+    if (profile.role !== 'landlord') throw new AdminError(403, 'Kết nối Google Sheet chỉ dành cho chủ trọ.');
+    return profile.id as string;
+  }
+
+  router.get('/google-sheets', route(async (req, _res, db) => ({
+    data: await sheetState(db, await sheetOwner(req, db)),
+  })));
+
+  router.post('/google-sheets/:action', route(async (req, _res, db) => {
+    const owner = await sheetOwner(req, db);
+    switch (req.params.action) {
+      case 'test':
+      case 'save':
+        return { data: await configureSheet(db, owner, req.body ?? {}, req.params.action === 'save') };
+      case 'disconnect':
+        return { data: await disconnectSheet(db, owner) };
+      case 'sync':
+        return { data: null, afterCommit: async () => { await syncSheetNow(pool!, owner); } };
+      default:
+        throw new AdminError(404, 'Thao tác Google Sheet không tồn tại.');
+    }
+  }));
 
   router.get('/admin-analytics', route(async (req, _res, db) => {
     const { profile } = await requireSession(req, db);
