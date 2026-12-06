@@ -150,10 +150,14 @@ async function readSnapshot(pool: Pool, setting: Connection, includeIdentity: bo
       SELECT h.ma_hd, coalesce(h.chi_tiet->>'contractCode',h.ma_hd) AS code,
         coalesce(r.so_phong,h.chi_tiet->>'roomNumber') AS room,
         coalesce(r.cluster,'Chưa gán dãy') AS cluster,
-        coalesce(nullif(h.chi_tiet->>'tenantName',''),p.name) AS tenant, h.ngay_bat_dau::text AS starts,
+        coalesce(nullif(btrim(h.chi_tiet->>'tenantName'),''),
+          nullif(btrim(p.name),''), nullif(btrim(legacy.ho_ten),''),
+          'Chưa có tên trong hồ sơ') AS tenant,
+        h.ngay_bat_dau::text AS starts,
         h.ngay_ket_thuc::text AS ends, h.tien_thue_thang, h.tien_coc, h.trang_thai
       FROM public.hop_dong_thue h LEFT JOIN owned_rooms r ON r.ma_phong=h.ma_phong
-      LEFT JOIN public.profiles p ON p.id=h.ma_nguoi_thue AND p.landlord_id=$1 AND p.role='tenant'
+      LEFT JOIN public.profiles p ON p.id=h.ma_nguoi_thue AND p.role='tenant'
+      LEFT JOIN public.nguoi_thue legacy ON legacy.ma_nt=h.ma_nguoi_thue
       WHERE h.ma_chu_tro=$1 AND h.trang_thai <> 'pending' AND ($2 IS NULL OR r.ma_phong IS NOT NULL)
     ), invoices AS (
       SELECT i.ma_hdon, coalesce(r.cluster,'Chưa gán dãy') AS cluster,
