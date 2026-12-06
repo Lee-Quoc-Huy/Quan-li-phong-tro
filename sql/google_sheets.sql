@@ -1,6 +1,7 @@
 BEGIN;
 
 CREATE SCHEMA IF NOT EXISTS rental_private;
+ALTER TABLE rental_private.contract_identity ADD COLUMN IF NOT EXISTS id_card_exported boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS rental_private.google_sheet_connections (
   landlord_id text PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
   webhook_url text NOT NULL,
@@ -38,8 +39,13 @@ BEGIN
   IF TG_TABLE_NAME = 'profiles' THEN
     IF before_row->>'role' IS DISTINCT FROM 'tenant' THEN before_row := NULL; END IF;
     IF after_row->>'role' IS DISTINCT FROM 'tenant' THEN after_row := NULL; END IF;
-    IF (before_row - ARRAY['updated_at','avatar','email','age','id_card','hometown','password_hash'])
-       IS NOT DISTINCT FROM (after_row - ARRAY['updated_at','avatar','email','age','id_card','hometown','password_hash']) THEN RETURN NULL; END IF;
+    IF (before_row - ARRAY['updated_at','avatar','email','age','hometown','password_hash'])
+       IS NOT DISTINCT FROM (after_row - ARRAY['updated_at','avatar','email','age','hometown','password_hash']) THEN RETURN NULL; END IF;
+  ELSIF TG_TABLE_SCHEMA = 'rental_private' AND TG_TABLE_NAME = 'contract_identity' THEN
+    IF before_row->'data'->>'birth' IS NOT DISTINCT FROM after_row->'data'->>'birth' THEN RETURN NULL; END IF;
+    SELECT p.landlord_id INTO owner_id FROM public.profiles p
+    WHERE p.id = coalesce(after_row->>'profile_id',before_row->>'profile_id') AND p.role = 'tenant';
+    IF owner_id IS NOT NULL THEN owner_ids := array_append(owner_ids, owner_id); END IF;
   ELSIF TG_TABLE_NAME = 'phong' THEN
     IF (before_row - ARRAY['chi_tiet','chi_so_dien_dau','chi_so_nuoc_dau','mo_ta','loai_phong'])
        IS NOT DISTINCT FROM (after_row - ARRAY['chi_tiet','chi_so_dien_dau','chi_so_nuoc_dau','mo_ta','loai_phong'])
@@ -78,5 +84,9 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+DROP TRIGGER IF EXISTS queue_google_sheet_change ON rental_private.contract_identity;
+CREATE TRIGGER queue_google_sheet_change AFTER INSERT OR UPDATE OR DELETE ON rental_private.contract_identity
+FOR EACH ROW EXECUTE FUNCTION rental_private.queue_google_sheet_change();
 
 COMMIT;

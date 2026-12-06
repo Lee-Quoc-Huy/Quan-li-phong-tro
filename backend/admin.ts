@@ -629,7 +629,7 @@ export function accountRouter() {
     if (profiles.length !== 1) return { data: false };
     const profileId = profiles[0].id;
     const { rows: [identity] } = await db.query('SELECT to_jsonb(i) AS record FROM rental_private.contract_identity i WHERE profile_id = $1', [profileId]);
-    if (identity?.record.has_identity_photos) return { data: false };
+    if (identity?.record.has_identity_photos || identity?.record.id_card_exported) return { data: false };
     const salt = randomBytes(16).toString('hex');
     const hash = (await hashPassword(newPassword, salt, 64) as Buffer).toString('hex');
     await db.query(`INSERT INTO rental_private.web_credentials(profile_id,email,salt,password_hash) VALUES($1,$2,$3,$4)

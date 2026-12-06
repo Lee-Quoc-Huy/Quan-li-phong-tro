@@ -113,6 +113,7 @@ export function LandlordGoogleSheets() {
           <li>Trong Apps Script, mở <b>Cài đặt dự án → Thuộc tính tập lệnh</b>. Thêm <code>WLDT_SHEET_ID</code> với ID Sheet và <code>WLDT_KEY</code> với mã kết nối từ mẫu bên dưới.</li>
           <li>Chọn <b>Triển khai → Bản triển khai mới → Ứng dụng web</b>. Chạy với quyền của bạn và đặt quyền truy cập ứng dụng web là <b>Bất kỳ ai</b>. Giữ quyền chia sẻ của tệp Sheet ở chế độ hạn chế.</li>
           <li>Dán URL kết thúc bằng <code>/exec</code>, kiểm tra kết nối rồi lưu. Ghi chú riêng nên để ở tab tự tạo.</li>
+          <li>Để nhận ngày sinh và số CCCD, cập nhật mã trong bản triển khai Apps Script hiện tại. Giữ quyền chia sẻ tệp ở chế độ hạn chế vì tab khách đang thuê chứa số CCCD đầy đủ.</li>
         </ol>
         <button type="button" className={`${button} mt-3`} onClick={copyScript}>Sao chép mã Apps Script</button>
         <pre tabIndex={0} className="mt-2 max-h-40 overflow-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">{appsScript}</pre>

@@ -3,7 +3,8 @@ const WLDT_TABS = [
     headers: ['Dãy trọ', 'Phòng', 'Trạng thái', 'Diện tích (m²)', 'Giá thuê (đ/tháng)', 'ID phòng'],
     numbers: [4], money: [5] },
   { key: 'tenants', name: 'WLDT · Khách đang thuê', color: '#0e7490',
-    headers: ['Dãy trọ', 'Phòng', 'Họ tên', 'Số điện thoại', 'ID khách thuê'] },
+    headers: ['Dãy trọ', 'Phòng', 'Họ tên', 'Số điện thoại', 'Ngày sinh', 'Số CCCD', 'ID khách thuê'],
+    dates: [5] },
   { key: 'contracts', name: 'WLDT · Hợp đồng', color: '#4338ca',
     headers: ['Dãy trọ', 'Phòng', 'Số hợp đồng', 'Khách thuê', 'Trạng thái', 'Bắt đầu', 'Kết thúc', 'Giá thuê (đ/tháng)', 'Tiền cọc (đ)', 'ID hợp đồng'],
     dates: [6, 7], money: [8, 9] },
@@ -35,17 +36,21 @@ function doPost(e) {
     if (action === 'connect' && !linked) config.setProperty('WLDT_OWNER', owner);
     if (action === 'sync') {
       if (WLDT_TABS.some(tab => !Array.isArray(tables?.[tab.key]) ||
-        tables[tab.key].some(row => !Array.isArray(row) || row.length !== tab.headers.length))) {
+        tables[tab.key].some(row => !Array.isArray(row) ||
+          (row.length !== tab.headers.length && !(tab.key === 'tenants' && row.length === 5))))) {
         return reply({ ok: false, code: 'DATA' });
       }
       WLDT_TABS.forEach((tab, index) => {
         const sheet = existing[index] || book.insertSheet(tab.name);
         if (!existing[index]) sheet.addDeveloperMetadata('WLDT_EXPORT', '1');
-        writeWldtTab(sheet, tab, tables[tab.key], book.getSpreadsheetTimeZone());
+        const rows = tab.key === 'tenants'
+          ? tables.tenants.map(row => row.length === 5 ? [...row.slice(0, 4), '', '', row[4]] : row)
+          : tables[tab.key];
+        writeWldtTab(sheet, tab, rows, book.getSpreadsheetTimeZone());
       });
       SpreadsheetApp.flush();
     }
-    return reply({ ok: true, spreadsheetUrl });
+    return reply({ ok: true, spreadsheetUrl, tenantProfileColumns: 2 });
   } catch (error) {
     return reply({ ok: false, code: 'SCRIPT' });
   } finally {
@@ -69,8 +74,13 @@ function writeWldtTab(sheet, tab, rows, timezone) {
 
   const filter = sheet.getFilter();
   const visibleRows = sheet.getMaxRows();
-  if (!filter || filter.getRange().getNumRows() !== visibleRows) {
-    const criteria = filter ? tab.headers.map((_, i) => filter.getColumnFilterCriteria(i + 1)) : [];
+  const oldFilterRange = filter?.getRange();
+  const previousWidth = oldFilterRange?.getNumColumns() ?? 0;
+  const updateHeaders = !previousLength || (tab.key === 'tenants' && sheet.getRange(1, 5).getValue() !== 'Ngày sinh');
+  if (!filter || oldFilterRange.getNumRows() !== visibleRows || previousWidth !== columns) {
+    const criteria = filter ? Array.from({ length: Math.min(columns, previousWidth) }, (_, i) =>
+      i === 4 && updateHeaders && tab.key === 'tenants' && previousWidth === 5
+        ? null : filter.getColumnFilterCriteria(i + 1)) : [];
     filter?.remove();
     const nextFilter = sheet.getRange(1, 1, visibleRows, columns).createFilter();
     criteria.forEach((criterion, i) => { if (criterion) nextFilter.setColumnFilterCriteria(i + 1, criterion); });
@@ -83,14 +93,17 @@ function writeWldtTab(sheet, tab, rows, timezone) {
 
   sheet.getRange(1, 1, grid.length, columns).setValues(grid);
   if (previousLength > grid.length) sheet.getRange(grid.length + 1, 1, previousLength - grid.length, columns).clearContent();
-  if (!previousLength) {
+  if (updateHeaders) {
     sheet.setFrozenRows(1);
     sheet.setTabColor(tab.color);
     sheet.getRange(1, 1, 1, columns).setBackground(tab.color).setFontColor('#ffffff').setFontWeight('bold').setWrap(true);
     sheet.setRowHeight(1, 40);
     sheet.setColumnWidths(1, columns, 145);
     sheet.setColumnWidth(1, 205);
-    if (tab.key === 'tenants') sheet.setColumnWidth(3, 210);
+    if (tab.key === 'tenants') {
+      sheet.setColumnWidth(3, 210);
+      sheet.showColumns(5, 2);
+    }
     sheet.hideColumns(columns);
   }
 }

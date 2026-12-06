@@ -121,7 +121,17 @@ const statusLabels: Record<string, string> = {
 const label = (status: string) => statusLabels[status] ?? status ?? '';
 const numeric = (value: unknown) => value == null || value === '' || !Number.isFinite(Number(value)) ? '' : Number(value);
 
-async function readSnapshot(pool: Pool, setting: Connection) {
+async function readSnapshot(pool: Pool, setting: Connection, includeIdentity: boolean) {
+  const identityColumns = includeIdentity ? `, nullif(btrim(p.id_card),'') AS id_card,
+    identity.data->>'birth' AS birth` : '';
+  const identityJoin = includeIdentity ? `LEFT JOIN rental_private.contract_identity identity ON identity.profile_id=p.id` : '';
+  const recoveryProtection = includeIdentity ? `, protected_recovery AS (
+    INSERT INTO rental_private.contract_identity AS identity (profile_id, id_card_exported)
+    SELECT DISTINCT id, true FROM tenants WHERE id_card IS NOT NULL
+    ON CONFLICT (profile_id) DO UPDATE SET id_card_exported=true
+    WHERE NOT identity.id_card_exported
+    RETURNING profile_id
+  )` : '';
   const { rows: [data] } = await pool.query(`
     WITH owned_rooms AS (
       SELECT r.ma_phong, r.so_phong, r.trang_thai, r.dien_tich, r.gia_thue,
@@ -131,10 +141,12 @@ async function readSnapshot(pool: Pool, setting: Connection) {
       LEFT JOIN public.khu_tro k ON k.ma_khu = coalesce(r.ma_khu, 'khu_' || $1) AND k.ma_chu_tro=$1
       WHERE r.ma_chu_tro=$1 AND ($2::text IS NULL OR k.ma_khu=$2)
     ), tenants AS (
-      SELECT p.id, p.name, p.phone, r.cluster, r.so_phong
+      SELECT p.id, p.name, p.phone, r.cluster, r.so_phong ${identityColumns}
       FROM public.profiles p JOIN owned_rooms r ON r.ma_phong=p.room_id OR (p.room_id IS NULL AND r.tenant_id=p.id)
+      ${identityJoin}
       WHERE p.landlord_id=$1 AND p.role='tenant' AND r.trang_thai='occupied'
-    ), contracts AS (
+      ${includeIdentity ? 'ORDER BY p.id FOR UPDATE OF p' : ''}
+    ) ${recoveryProtection}, contracts AS (
       SELECT h.ma_hd, coalesce(h.chi_tiet->>'contractCode',h.ma_hd) AS code,
         coalesce(r.so_phong,h.chi_tiet->>'roomNumber') AS room,
         coalesce(r.cluster,'Chưa gán dãy') AS cluster,
@@ -166,7 +178,9 @@ async function readSnapshot(pool: Pool, setting: Connection) {
   `, [setting.landlord_id, setting.cluster_id]);
   return {
     rooms: data.rooms.map(r => [r.cluster, r.so_phong, label(r.trang_thai), numeric(r.dien_tich), numeric(r.gia_thue), r.ma_phong]),
-    tenants: data.tenants.map(t => [t.cluster, t.so_phong, t.name, t.phone, t.id]),
+    tenants: data.tenants.map(t => includeIdentity
+      ? [t.cluster, t.so_phong, t.name, t.phone, t.birth ?? '', t.id_card ?? '', t.id]
+      : [t.cluster, t.so_phong, t.name, t.phone, t.id]),
     contracts: data.contracts.map(c => [c.cluster, c.room, c.code, c.tenant, label(c.trang_thai), c.starts, c.ends, numeric(c.tien_thue_thang), numeric(c.tien_coc), c.ma_hd]),
     invoices: data.invoices.map(i => [i.cluster, i.room, i.thang_nam, label(i.trang_thai), numeric(i.electricity), numeric(i.electricity_total),
       numeric(i.water), numeric(i.water_total), numeric(i.tong_tien), i.issued, i.ma_hdon]),
@@ -190,8 +204,10 @@ async function runSheetSync(pool: Pool, owner?: string) {
     return;
   }
   try {
-    const tables = await readSnapshot(pool, setting);
-    await callAppsScript(setting.webhook_url, { action: 'sync', owner: setting.landlord_id, key: setting.connection_key, tables });
+    const endpoint = { owner: setting.landlord_id, key: setting.connection_key };
+    const script = await callAppsScript(setting.webhook_url, { ...endpoint, action: 'ping' });
+    const tables = await readSnapshot(pool, setting, script.tenantProfileColumns === 2);
+    await callAppsScript(setting.webhook_url, { ...endpoint, action: 'sync', tables });
     await pool.query(`UPDATE rental_private.google_sheet_connections SET synced_revision=$3,
       last_success_at=now(), last_error=NULL, lease_until=NULL, lease_id=NULL,
       due_at=CASE WHEN revision <> $3 THEN now()+interval '30 seconds' ELSE now() END
