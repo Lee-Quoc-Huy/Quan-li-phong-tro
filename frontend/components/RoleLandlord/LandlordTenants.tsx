@@ -25,7 +25,7 @@ import {
   Trash2
 } from 'lucide-react';
 
-export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpenProfile }) => {
+export const LandlordTenants: React.FC<{ onOpenProfile: () => void; roomId?: string }> = ({ onOpenProfile, roomId }) => {
   const { 
     users, 
     rooms, 
@@ -33,7 +33,7 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
     approveJoinRequest, 
     rejectJoinRequest, 
     checkoutTenant, 
-    contracts,
+    contracts: allContracts,
     confirmContract,
     deleteContract,
     settings,
@@ -57,8 +57,10 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
     return () => { if (dialog?.open) dialog.close(); };
   }, [viewContract]);
 
+  const isRoomScoped = Boolean(roomId);
+  const contracts = roomId ? allContracts.filter((c) => c.roomId === roomId) : allContracts;
   const pendingRequests = joinRequests.filter((r) => r.status === 'pending');
-  const activeTenants = users.filter((u) => u.role === 'tenant' && u.roomId);
+  const activeTenants = users.filter((u) => u.role === 'tenant' && u.roomId && (!roomId || u.roomId === roomId));
   const availableRooms = rooms.filter((r) => r.status === 'available');
 
   const defaultLandlordName = currentUser.role === 'landlord' ? currentUser.name : (settings.accountName || 'Chủ trọ');
@@ -79,6 +81,7 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
     <div className="space-y-6">
       
       {/* Page Header & Actions */}
+      {!isRoomScoped && (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
@@ -103,6 +106,7 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
           </button>
         </div>
       </div>
+      )}
 
       {feedback && (
         <div className={`p-3.5 rounded-xl text-xs flex items-center gap-2 animate-in fade-in ${
@@ -130,9 +134,10 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
           }`}
         >
           <Users className="w-4 h-4" />
-          <span>Danh Sách Khách Thuê ({activeTenants.length})</span>
+          <span>{isRoomScoped ? 'Khách Trong Phòng' : 'Danh Sách Khách Thuê'} ({activeTenants.length})</span>
         </button>
 
+        {!isRoomScoped && (
         <button
           onClick={() => setActiveTab('requests')}
           className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all relative shrink-0 ${
@@ -151,6 +156,7 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
             </span>
           )}
         </button>
+        )}
 
         <button
           onClick={() => setActiveTab('contracts')}
@@ -161,7 +167,7 @@ export const LandlordTenants: React.FC<{ onOpenProfile: () => void }> = ({ onOpe
           }`}
         >
           <FileText className="w-4 h-4" />
-          <span>Tất Cả Hợp Đồng ({contracts.length})</span>
+          <span>{isRoomScoped ? 'Hợp Đồng Của Phòng' : 'Tất Cả Hợp Đồng'} ({contracts.length})</span>
         </button>
       </div>
 

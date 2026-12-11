@@ -46,6 +46,16 @@
   background: #94a3b8;
 }
 
+/* Room detail drawer slide-in (no fill-mode so nested fixed modals position correctly after the animation) */
+@keyframes room-drawer-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+.room-drawer-in {
+  animation: room-drawer-in 0.22s ease-out;
+}
+
 /* Clean Card & Panel classes */
 .card-clean {
   background-color: #ffffff;

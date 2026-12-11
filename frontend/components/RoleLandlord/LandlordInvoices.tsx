@@ -1,32 +1,36 @@
 import React, { useState } from 'react';
 import { useRental } from '../../context/RentalContext';
 import { 
-  DollarSign, 
   Sparkles, 
   Plus, 
   CheckCircle2, 
+  AlertCircle,
   Clock, 
   QrCode, 
   Zap, 
   Droplet, 
   Check, 
   X, 
-  Receipt,
   FileCheck
 } from 'lucide-react';
 import { VietQRModal } from '../Common/VietQRModal';
 import { Invoice } from '../../types';
 
-export const LandlordInvoices: React.FC = () => {
+export const LandlordInvoices: React.FC<{ roomId?: string }> = ({ roomId }) => {
   const { 
     rooms, 
-    users, 
-    invoices, 
+    telemetry,
+    invoices: allInvoices, 
     createManualInvoice, 
     generateAIInvoicesBatch, 
-    verifyPaymentByHost,
-    settings 
+    verifyPaymentByHost
   } = useRental();
+
+  const isRoomScoped = Boolean(roomId);
+  const invoices = roomId ? allInvoices.filter((inv) => inv.roomId === roomId) : allInvoices;
+
+  const now = new Date();
+  const defaultMonthYear = `${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
 
   const [selectedInvoiceForQR, setSelectedInvoiceForQR] = useState<Invoice | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -34,15 +38,44 @@ export const LandlordInvoices: React.FC = () => {
 
   // Form State for manual invoice
   const [targetType, setTargetType] = useState<'single' | 'all'>('single');
-  const [selectedRoomId, setSelectedRoomId] = useState(rooms[0]?.id || '');
-  const [monthYear, setMonthYear] = useState('Tháng 08/2026');
-  const [elecStart, setElecStart] = useState(3800);
-  const [elecEnd, setElecEnd] = useState(3968);
-  const [waterStart, setWaterStart] = useState(200);
-  const [waterEnd, setWaterEnd] = useState(219);
+  const [selectedRoomId, setSelectedRoomId] = useState(roomId || rooms[0]?.id || '');
+  const [monthYear, setMonthYear] = useState(defaultMonthYear);
+  const [elecStart, setElecStart] = useState(0);
+  const [elecEnd, setElecEnd] = useState(0);
+  const [waterStart, setWaterStart] = useState(0);
+  const [waterEnd, setWaterEnd] = useState(0);
   const [customExtraFee, setCustomExtraFee] = useState(0);
   const [customExtraFeeReason, setCustomExtraFeeReason] = useState('');
   const [isAIProcessing, setIsAIProcessing] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const syncMetersForRoom = (roomId: string) => {
+    const rm = rooms.find((r) => r.id === roomId) || rooms[0];
+    if (!rm) {
+      setElecStart(0);
+      setElecEnd(0);
+      setWaterStart(0);
+      setWaterEnd(0);
+      return;
+    }
+    const tel = telemetry[rm.id];
+    const eS = rm.electricityMeterStart || 0;
+    const wS = rm.waterMeterStart || 0;
+    setSelectedRoomId(rm.id);
+    setElecStart(eS);
+    setElecEnd(tel?.currentKwh ?? eS);
+    setWaterStart(wS);
+    setWaterEnd(tel?.currentWaterM3 ?? wS);
+  };
+
+  const openManualModal = () => {
+    if (roomId) setTargetType('single');
+    syncMetersForRoom(roomId || selectedRoomId || rooms[0]?.id || '');
+    setMonthYear(defaultMonthYear);
+    setCustomExtraFee(0);
+    setCustomExtraFeeReason('');
+    setIsModalOpen(true);
+  };
 
   const filteredInvoices = invoices.filter((inv) => {
     if (filter === 'pending') return inv.status === 'pending';
@@ -56,7 +89,18 @@ export const LandlordInvoices: React.FC = () => {
     if (targetType === 'single') {
       const targetRoom = selectedRoomId || rooms[0]?.id;
       if (!targetRoom) {
-        alert('Chưa có phòng nào trong hệ thống! Vui lòng tạo phòng tại mục Quản lý phòng trọ trước khi tạo hóa đơn.');
+        setActionFeedback({
+          type: 'error',
+          message: 'Chưa có phòng nào trong hệ thống! Vui lòng tạo phòng tại mục Quản lý phòng trọ trước khi tạo hóa đơn.',
+        });
+        setIsModalOpen(false);
+        return;
+      }
+      if (Number(elecEnd) < Number(elecStart) || Number(waterEnd) < Number(waterStart)) {
+        setActionFeedback({
+          type: 'error',
+          message: 'Chỉ số điện/nước cuối kỳ không được nhỏ hơn chỉ số đầu kỳ.',
+        });
         return;
       }
       createManualInvoice({
@@ -65,8 +109,25 @@ export const LandlordInvoices: React.FC = () => {
         extraFee: Number(customExtraFee) || 0,
         extraFeeReason: customExtraFeeReason.trim(),
         applyToAllRooms: false,
+        electricityStart: Number(elecStart),
+        electricityEnd: Number(elecEnd),
+        waterStart: Number(waterStart),
+        waterEnd: Number(waterEnd),
+      });
+      setActionFeedback({
+        type: 'success',
+        message: `Đã lập hóa đơn kỳ ${monthYear} và gửi thông báo kèm VietQR tới khách thuê.`,
       });
     } else {
+      const occupiedCount = rooms.filter((r) => r.status === 'occupied').length;
+      if (occupiedCount === 0) {
+        setActionFeedback({
+          type: 'error',
+          message: 'Không có phòng nào đang có khách thuê để tạo hóa đơn hàng loạt.',
+        });
+        setIsModalOpen(false);
+        return;
+      }
       createManualInvoice({
         roomId: rooms[0]?.id || '',
         monthYear,
@@ -74,24 +135,43 @@ export const LandlordInvoices: React.FC = () => {
         extraFeeReason: customExtraFeeReason.trim(),
         applyToAllRooms: true,
       });
+      setActionFeedback({
+        type: 'success',
+        message: `Đã lập hóa đơn hàng loạt kỳ ${monthYear} cho ${occupiedCount} phòng đang thuê.`,
+      });
     }
 
     setIsModalOpen(false);
+    setTimeout(() => setActionFeedback(null), 5000);
   };
 
   const handleRunAIAuto = () => {
     setIsAIProcessing(true);
+    setActionFeedback(null);
     setTimeout(() => {
-      generateAIInvoicesBatch();
+      const res = generateAIInvoicesBatch();
       setIsAIProcessing(false);
-    }, 1000);
+      if (res.count > 0) {
+        setActionFeedback({
+          type: 'success',
+          message: `AI đã lập thành công ${res.count} hóa đơn từ chỉ số điện nước thực tế (Tổng: ${res.totalSum.toLocaleString('vi-VN')} đ).`,
+        });
+      } else {
+        setActionFeedback({
+          type: 'error',
+          message: 'Chưa thể lập hóa đơn AI: Cần có phòng đang thuê và đã cập nhật chỉ số điện/nước thực tế lớn hơn chỉ số đầu kỳ tại mục "Đồng hồ Điện Nước".',
+        });
+      }
+      setTimeout(() => setActionFeedback(null), 6000);
+    }, 600);
   };
 
   return (
     <div className="space-y-6">
       
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className={`flex flex-col sm:flex-row sm:items-center gap-4 ${isRoomScoped ? 'justify-end' : 'justify-between'}`}>
+        {!isRoomScoped && (
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
             Quản lý Hóa đơn & Thu tiền
@@ -100,8 +180,10 @@ export const LandlordInvoices: React.FC = () => {
             Theo dõi hóa đơn từng phòng, mã thanh toán VietQR và trạng thái đóng tiền
           </p>
         </div>
+        )}
 
         <div className="flex items-center gap-2.5">
+          {!isRoomScoped && (
           <button
             onClick={handleRunAIAuto}
             disabled={isAIProcessing}
@@ -114,16 +196,34 @@ export const LandlordInvoices: React.FC = () => {
             )}
             <span>AI Lập hóa đơn tự động</span>
           </button>
+          )}
 
           <button
-            onClick={() => setIsModalOpen(true)}
+            onClick={openManualModal}
             className="px-3.5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-2xs transition-all"
           >
             <Plus className="w-4 h-4" />
-            <span>Tạo hóa đơn thủ công</span>
+            <span>{isRoomScoped ? 'Tạo hóa đơn cho phòng này' : 'Tạo hóa đơn thủ công'}</span>
           </button>
         </div>
       </div>
+
+      {actionFeedback && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-center gap-2 ${
+            actionFeedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          {actionFeedback.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          )}
+          <span className="font-medium">{actionFeedback.message}</span>
+        </div>
+      )}
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
@@ -161,6 +261,11 @@ export const LandlordInvoices: React.FC = () => {
 
       {/* Invoices List */}
       <div className="space-y-3">
+        {filteredInvoices.length === 0 && (
+          <div className="p-8 text-center bg-white rounded-2xl border border-slate-200/90 text-slate-400 text-xs">
+            {isRoomScoped ? 'Phòng này chưa có hóa đơn nào.' : 'Chưa có hóa đơn nào.'}
+          </div>
+        )}
         {filteredInvoices.map((inv) => (
           <div
             key={inv.id}
@@ -249,10 +354,10 @@ export const LandlordInvoices: React.FC = () => {
 
       {/* Manual Create Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <div data-nested-modal className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="relative w-full max-w-lg bg-white rounded-2xl p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base">Tạo Hóa Đơn Mới</h3>
+              <h3 className="font-bold text-slate-900 text-base">Tạo Hóa Đơn Mới{isRoomScoped ? ` — ${rooms.find((r) => r.id === roomId)?.roomNumber ?? ''}` : ''}</h3>
               <button
                 onClick={() => setIsModalOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
@@ -263,6 +368,7 @@ export const LandlordInvoices: React.FC = () => {
 
             <form onSubmit={handleCreateManual} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
+                {!isRoomScoped && (
                 <div className="space-y-1">
                   <label className="text-slate-700 font-semibold">Hình thức:</label>
                   <select
@@ -274,6 +380,7 @@ export const LandlordInvoices: React.FC = () => {
                     <option value="all">Tạo hàng loạt cho cả dãy</option>
                   </select>
                 </div>
+                )}
 
                 <div className="space-y-1">
                   <label className="text-slate-700 font-semibold">Kỳ hóa đơn:</label>
@@ -287,7 +394,7 @@ export const LandlordInvoices: React.FC = () => {
                 </div>
               </div>
 
-              {targetType === 'single' && (
+              {targetType === 'single' && !isRoomScoped && (
                 <div className="space-y-1">
                   <label className="text-slate-700 font-semibold">Chọn phòng:</label>
                   {rooms.length === 0 ? (
@@ -297,7 +404,7 @@ export const LandlordInvoices: React.FC = () => {
                   ) : (
                     <select
                       value={selectedRoomId || rooms[0]?.id}
-                      onChange={(e) => setSelectedRoomId(e.target.value)}
+                      onChange={(e) => syncMetersForRoom(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 outline-none font-semibold"
                     >
                       {rooms.map((r) => (
@@ -310,43 +417,53 @@ export const LandlordInvoices: React.FC = () => {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-slate-700 font-semibold">Số điện đầu - cuối (kWh):</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="number"
-                      value={elecStart}
-                      onChange={(e) => setElecStart(Number(e.target.value))}
-                      className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200"
-                    />
-                    <input
-                      type="number"
-                      value={elecEnd}
-                      onChange={(e) => setElecEnd(Number(e.target.value))}
-                      className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200"
-                    />
+              {targetType === 'single' ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-slate-700 font-semibold">Số điện đầu - cuối (kWh):</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={elecStart}
+                        onChange={(e) => setElecStart(Number(e.target.value))}
+                        className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200"
+                      />
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={elecEnd}
+                        onChange={(e) => setElecEnd(Number(e.target.value))}
+                        className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <div className="space-y-1">
-                  <label className="text-slate-700 font-semibold">Số nước đầu - cuối (m³):</label>
-                  <div className="flex gap-2">
-                    <input
-                      type="number"
-                      value={waterStart}
-                      onChange={(e) => setWaterStart(Number(e.target.value))}
-                      className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200"
-                    />
-                    <input
-                      type="number"
-                      value={waterEnd}
-                      onChange={(e) => setWaterEnd(Number(e.target.value))}
-                      className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200"
-                    />
+                  <div className="space-y-1">
+                    <label className="text-slate-700 font-semibold">Số nước đầu - cuối (m³):</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={waterStart}
+                        onChange={(e) => setWaterStart(Number(e.target.value))}
+                        className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200"
+                      />
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={waterEnd}
+                        onChange={(e) => setWaterEnd(Number(e.target.value))}
+                        className="w-1/2 px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-200"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600">
+                  Hệ thống sẽ tự động lấy chỉ số đầu kỳ của từng phòng và chỉ số thực tế mới nhất đã lưu trong mục <strong>Đồng hồ Điện Nước</strong> để tính cho tất cả phòng đang thuê.
+                </div>
+              )}
 
               {/* Chi phí phát sinh (nếu có) */}
               <div className="p-3 bg-amber-50/50 border border-amber-200/60 rounded-xl space-y-2">

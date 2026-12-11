@@ -144,7 +144,7 @@ const MainApp: React.FC = () => {
     if (currentUser.role === 'landlord') {
       switch (activeTab) {
         case 'rooms':
-          return <LandlordRooms />;
+          return <LandlordRooms onNavigateTab={setActiveTab} onOpenProfile={() => { setActiveTab('profile'); window.scrollTo(0, 0); }} />;
         case 'tenants':
           return <LandlordTenants onOpenProfile={() => { setActiveTab('profile'); window.scrollTo(0, 0); }} />;
         case 'pricing':

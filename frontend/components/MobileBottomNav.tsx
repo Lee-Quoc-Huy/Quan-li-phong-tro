@@ -52,10 +52,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   } else if (currentUser.role === 'landlord') {
     navItems = [
       { id: 'dashboard', label: 'Tổng quan', icon: Home },
-      { id: 'rooms', label: 'Phòng trọ', icon: DoorClosed },
+      { id: 'rooms', label: 'Phòng trọ', icon: DoorClosed, badge: pendingInvoicesCount > 0 ? pendingInvoicesCount : null },
       { id: 'tenants', label: 'Yêu cầu', icon: UserPlus, badge: pendingJoinCount > 0 ? pendingJoinCount : null },
-      { id: 'invoices', label: 'Hóa đơn', icon: DollarSign, badge: pendingInvoicesCount > 0 ? pendingInvoicesCount : null },
-      { id: 'meters', label: 'Điện nước', icon: Zap },
+      { id: 'issues', label: 'Sự cố', icon: Wrench, badge: activeIssuesCount > 0 ? activeIssuesCount : null },
     ];
   } else {
     // Admin

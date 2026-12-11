@@ -86,12 +86,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Landlord Navigation Links matching the reference layout
   const landlordLinks: SidebarLink[] = [
     { id: 'dashboard', label: 'Tổng quan', icon: Home },
-    { id: 'rooms', label: 'Phòng trọ', icon: DoorClosed },
+    { id: 'rooms', label: 'Phòng trọ', icon: DoorClosed, badge: pendingInvoicesCount > 0 ? pendingInvoicesCount : null },
     { id: 'viewings', label: 'Lịch xem trọ', icon: DoorClosed },
     { id: 'tenants', label: 'Yêu cầu tham gia', icon: UserPlus, badge: pendingJoinCount > 0 ? pendingJoinCount : null },
-    { id: 'all_tenants', label: 'Khách thuê & Hợp đồng', icon: Users },
-    { id: 'invoices', label: 'Hóa đơn', icon: DollarSign, badge: pendingInvoicesCount > 0 ? pendingInvoicesCount : null },
-    { id: 'meters', label: 'Đồng hồ điện nước', icon: Zap },
+    // "Khách thuê & Hợp đồng", "Hóa đơn" và "Đồng hồ điện nước" đã được gộp vào chi tiết từng phòng (mục Phòng trọ).
     { id: 'issues', label: 'Sự cố', icon: Wrench, badge: activeIssuesCount > 0 ? activeIssuesCount : null },
     { id: 'security', label: 'An toàn & Báo động', icon: ShieldAlert },
     { id: 'pricing', label: 'Giá & Thông báo', icon: Tag },
